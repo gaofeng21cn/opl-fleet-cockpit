@@ -24,8 +24,9 @@ dashboard.
 
 ## Demo Mode
 
-Demo Mode is enabled on first launch and requires no server, account, or network
-permission. It includes deterministic coverage for:
+On first launch, the app looks for a source on the local network. To explore the
+app without a server, account, or network permission, open Settings and turn on
+Demo Mode in the Preview section. It includes deterministic coverage for:
 
 - quiet, active, heavy, and constrained load;
 - live and stale machines;

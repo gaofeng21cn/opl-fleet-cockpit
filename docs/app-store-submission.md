@@ -66,8 +66,9 @@ and a successful build do not prove public availability.
 
 ## App Review notes
 
-> OPL Fleet Cockpit opens in a complete Demo Mode. No account, server,
-> credentials, or local-network permission is needed for review.
+> To review with sample data, open Settings, scroll to Preview, and turn on Demo
+> Mode. No account, server, credentials, or local-network permission is needed.
+> If iOS asks for local-network access at launch, you can decline it.
 >
 > Review path:
 >
@@ -77,8 +78,8 @@ and a successful build do not prove public availability.
 >    animation; it is not a web view.
 > 4. Settings can start a local Live Activity for the focused demo host.
 >
-> Local-network discovery is optional and is invoked only when the reviewer chooses
-> Find on Local Network. No OPL-operated cloud service is required.
+> Find on Local Network searches again for a self-hosted source. No OPL-operated
+> cloud service is required.
 
 ## Privacy labels
 
@@ -95,7 +96,7 @@ Reassess this answer before enabling any future APNs relay, analytics, crash upl
 or developer-operated service.
 
 The app uses Bonjour discovery and URLSession to read aggregate status. It does
-not provide a VPN, tunnel provider or NetworkExtension. Review builds open in
-Demo Mode and need no server or account. Verify the selected build, screenshots,
+not provide a VPN, tunnel provider or NetworkExtension. Reviewers can turn on
+Demo Mode in Settings without a server or account. Verify the selected build, screenshots,
 privacy answers and release mode in App Store Connect for each submission;
 keep upload receipts and review correspondence there rather than appending them here.
