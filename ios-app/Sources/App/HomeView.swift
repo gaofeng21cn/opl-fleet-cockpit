@@ -6,6 +6,7 @@ struct HomeView: View {
     let openDisplay: () -> Void
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var largeCanvas: Bool { horizontalSizeClass == .regular }
 
@@ -18,10 +19,7 @@ struct HomeView: View {
                     ScrollView {
                         LazyVStack(spacing: 12) {
                             attentionPanel
-                            codexMetrics
-                            if store.status.capabilities.supportsNetwork {
-                                networkPanel
-                            }
+                            overviewMetrics(width: proxy.size.width)
                             machineSummary
                         }
                         .padding(.horizontal, 16)
@@ -45,6 +43,23 @@ struct HomeView: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func overviewMetrics(width: CGFloat) -> some View {
+        if store.status.capabilities.supportsNetwork {
+            if largeCanvas && width >= 560 && !dynamicTypeSize.isAccessibilitySize {
+                HStack(alignment: .top, spacing: 12) {
+                    codexMetrics
+                    networkPanel
+                }
+            } else {
+                codexMetrics
+                networkPanel
+            }
+        } else {
+            codexMetrics
         }
     }
 

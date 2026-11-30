@@ -8,7 +8,10 @@ dashboard.
 ## Product surfaces
 
 - Home summarizes the most important Codex, host, and network state.
-- Machines orders unavailable and constrained hosts before normal activity.
+- Machines orders unavailable and constrained hosts before normal activity. Its
+  grid shares one navigation destination across phone and wide-screen layouts.
+- On wide iPhone displays, Home places Codex and network summaries side by side
+  while retaining a vertical layout at accessibility text sizes.
 - Display provides native Overview, Network, Load, and Pet presentations.
 - The Load foreground animation is rendered with SpriteKit from the server-owned
   `loadVisualState`; its work packets are an aggregate metaphor, not individual

@@ -38,11 +38,7 @@ struct MachinesView: View {
                     }
                 } else {
                     List(machines) { machine in
-                        NavigationLink {
-                            MachineDetailView(machine: machine) {
-                                store.selectMachine(machine.machineId)
-                            }
-                        } label: {
+                        NavigationLink(value: machine) {
                             MachineRow(
                                 machine: machine,
                                 isFocused: store.selectedMachine?.machineId == machine.machineId
@@ -55,6 +51,11 @@ struct MachinesView: View {
             }
             .background(AmbientTheme.background)
             .navigationTitle(store.isFleet ? "Machines" : "Machine")
+            .navigationDestination(for: MachineStatus.self) { machine in
+                MachineDetailView(machine: machine) {
+                    store.selectMachine(machine.machineId)
+                }
+            }
             .overlay {
                 if machines.isEmpty {
                     ContentUnavailableView(
@@ -68,11 +69,7 @@ struct MachinesView: View {
     }
 
     private func machineLink(_ machine: MachineStatus) -> some View {
-        NavigationLink {
-            MachineDetailView(machine: machine) {
-                store.selectMachine(machine.machineId)
-            }
-        } label: {
+        NavigationLink(value: machine) {
             MachineCard(
                 machine: machine,
                 isFocused: store.selectedMachine?.machineId == machine.machineId
