@@ -90,8 +90,8 @@ exact JSON bytes. The server rejects stale timestamps and repeated nonces.
   "activeSessions": 2,
   "memoryPercent": 64.2,
   "harnesses": {
-    "codex": { "tps": 124.5, "activeSessions": 2, "requests": 5, "tokens": 9400 },
-    "antigravity": { "tps": 0, "activeSessions": 1, "requests": 0, "tokens": 0 }
+    "codex": { "tps": 124.5, "activeSessions": 2, "requests": 5 },
+    "antigravity": { "tps": 0, "activeSessions": 1, "requests": 0 }
   },
   "oplFleet": {
     "schema": "opl_fleet_agent_telemetry.v1",
@@ -127,7 +127,7 @@ version, known modes and capabilities, and no unknown envelope or top-level
 fields. Optional `harnesses` entries follow the strict key allowlist
 (`codex`, `antigravity`, `claude`, `gemini`, `opencode`, `cursor`,
 `cromma_bees`, `other`) with only aggregate numeric metrics (`tps`,
-`activeSessions`, `requests`, `tokens`). Snapshots without `oplFleet` discard unknown top-level fields.
+`activeSessions`, `requests`). Snapshots without `oplFleet` discard unknown top-level fields.
 There is no time-based migration switch in the normalizer. In both paths,
 only the normalized allowlist is persisted or projected.
 
