@@ -161,6 +161,61 @@ test("cleans up temporary file and prevents unhandled rejection on scheduled per
   }
 });
 
+test("integrates daily burn, peak TPS, streak, and date rollover without double-counting", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ambient-ops-store-"));
+  try {
+    const store = new StatusStore(dataDir);
+    await store.load();
+
+    await store.recordDailySample({
+      at: "2026-07-25T15:59:40.000Z", // 23:59:40 Asia/Shanghai
+      oneMinuteTps: 100,
+      oneMinuteCachedInputTokens: 3000,
+      oneMinuteReasoningOutputTokens: 600,
+      oneMinuteRequests: 12,
+      activeSessions: 2,
+    }, { timeZone: "Asia/Shanghai" });
+    await store.recordDailySample({
+      at: "2026-07-25T15:59:50.000Z", // +10s same day
+      oneMinuteTps: 200,
+      oneMinuteCachedInputTokens: 6000,
+      oneMinuteReasoningOutputTokens: 1200,
+      oneMinuteRequests: 18,
+      activeSessions: 3,
+    }, { timeZone: "Asia/Shanghai" });
+
+    let daily = store.getDailyTelemetry("Asia/Shanghai", new Date("2026-07-25T15:59:55.000Z"));
+    assert.equal(daily.date, "2026-07-25");
+    assert.equal(daily.totalTokens, 2000);
+    assert.equal(daily.cachedTokens, 1000);
+    assert.equal(daily.reasoningTokens, 200);
+    assert.equal(daily.totalRequests, 3);
+    assert.equal(daily.peakOneMinuteTps, 200);
+    assert.equal(daily.activeSeconds, 10);
+    assert.equal(daily.currentStreakSeconds, 10);
+    assert.equal(daily.cacheSavingsPercent, 50);
+
+    // Idle gap > 600s resets currentStreakSeconds while preserving longestStreakSeconds
+    await store.recordDailySample({
+      at: "2026-07-25T16:12:00.000Z", // 00:12:00 next day in Asia/Shanghai -> rolls over!
+      oneMinuteTps: 50,
+      activeSessions: 1,
+    }, { timeZone: "Asia/Shanghai" });
+
+    const rolled = store.getDailyTelemetry("Asia/Shanghai", new Date("2026-07-25T16:12:05.000Z"));
+    assert.equal(rolled.date, "2026-07-26");
+    assert.equal(rolled.totalTokens, 0);
+    assert.equal(rolled.peakOneMinuteTps, 50);
+
+    await store.flush();
+    const reloaded = new StatusStore(dataDir);
+    await reloaded.load();
+    assert.equal(reloaded.getDailyTelemetry("Asia/Shanghai", new Date("2026-07-25T16:12:05.000Z")).peakOneMinuteTps, 50);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 function machine(machineId, receivedAt, tps = 0) {
   return {
     machineId,

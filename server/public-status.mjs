@@ -43,10 +43,14 @@ export function buildPublicStatus(dashboard, {
       pets: true,
       webDisplay: true,
       liveActivityPush: false,
+      eventsStream: true,
+      dailyTelemetry: true,
+      harnesses: true,
     },
     network: dashboard.network,
     codex: dashboard.codex,
     fleet: projectFleet(dashboard.fleet),
+    daily: dashboard.daily || null,
     machines: dashboard.machines.map(projectMachine),
   };
 }

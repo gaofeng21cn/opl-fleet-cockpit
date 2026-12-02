@@ -354,7 +354,7 @@ public final class MainActivity extends Activity {
                 LOCAL_DISPLAY_URL
                     + "?statusUrl="
                     + Uri.encode(source.endpoint)
-                    + "&view=overview"
+                    + "&view=vibe"
             );
         }
     }
@@ -659,6 +659,26 @@ public final class MainActivity extends Activity {
                 } else if ("stale".equals(state) && pageLoaded) {
                     handleLoadFailure();
                 }
+            });
+        }
+
+        @JavascriptInterface
+        public void setScreenBrightness(float requestedBrightness) {
+            final float clamped = DisplayPowerPolicy.clampScreenBrightness(
+                requestedBrightness,
+                DEFAULT_SCREEN_BRIGHTNESS
+            );
+            handler.post(() -> {
+                Window window = getWindow();
+                if (window == null) {
+                    return;
+                }
+                WindowManager.LayoutParams layout = window.getAttributes();
+                if (Math.abs(layout.screenBrightness - clamped) < 0.01f) {
+                    return;
+                }
+                layout.screenBrightness = clamped;
+                window.setAttributes(layout);
             });
         }
     }

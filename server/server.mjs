@@ -44,6 +44,11 @@ import {
 } from "./public-status.mjs";
 import packageMetadata from "../package.json" with { type: "json" };
 
+const EVENTS_PATH = "/api/v1/events";
+const MAX_SSE_CLIENTS = 64;
+const SSE_MIN_INTERVAL_MS = 400;
+const SSE_HEARTBEAT_MS = 15_000;
+
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const dist = join(root, "dist");
 const config = {
@@ -120,7 +125,7 @@ await kioskReleases.load();
 const uiRevision = await readUiRevision(dist);
 await pruneStaleMachines();
 const instanceId = await resolveInstanceId(config.dataDir, config.instanceId);
-if (config.demo) updateDemo(store);
+if (config.demo) updateDemo(store, Date.now(), config.displayTimeZone);
 const unifiCa = config.unifiCaFile ? await readFile(config.unifiCaFile) : undefined;
 const snmpEnabled = Boolean(
   config.snmpHost
@@ -162,6 +167,7 @@ function dashboard() {
       machineHistory: store.machineHistory,
       machineNetworkHistory: store.machineNetworkHistory,
       fleetHistory: store.fleetHistory,
+      daily: store.getDailyTelemetry(config.displayTimeZone),
       network: store.network,
       history: store.networkHistory,
       demo: config.demo,
@@ -172,6 +178,67 @@ function dashboard() {
   };
 }
 
+function publicStatusSnapshot() {
+  return buildPublicStatus(dashboard(), {
+    instanceId,
+    serverVersion: packageMetadata.version,
+  });
+}
+
+const sseClients = new Set();
+let sseBroadcastTimer = null;
+let lastSseBroadcastAt = 0;
+
+function flushSseBroadcast() {
+  if (sseBroadcastTimer) {
+    clearTimeout(sseBroadcastTimer);
+    sseBroadcastTimer = null;
+  }
+  if (shuttingDown || sseClients.size === 0) return;
+  lastSseBroadcastAt = Date.now();
+  const payload = `event: status\ndata: ${JSON.stringify(publicStatusSnapshot())}\n\n`;
+  for (const client of [...sseClients]) {
+    if (client.writableEnded || client.destroyed) {
+      sseClients.delete(client);
+      continue;
+    }
+    try {
+      client.write(payload);
+    } catch {
+      sseClients.delete(client);
+      client.destroy();
+    }
+  }
+}
+
+function scheduleSseBroadcast() {
+  if (shuttingDown || sseClients.size === 0 || sseBroadcastTimer) return;
+  const remaining = Math.max(0, SSE_MIN_INTERVAL_MS - (Date.now() - lastSseBroadcastAt));
+  if (remaining === 0) {
+    flushSseBroadcast();
+    return;
+  }
+  sseBroadcastTimer = setTimeout(flushSseBroadcast, remaining);
+  sseBroadcastTimer.unref?.();
+}
+
+const sseHeartbeatTimer = setInterval(() => {
+  if (shuttingDown || sseClients.size === 0) return;
+  for (const client of [...sseClients]) {
+    if (client.writableEnded || client.destroyed) {
+      sseClients.delete(client);
+      continue;
+    }
+    try {
+      client.write(": ping\n\n");
+    } catch {
+      sseClients.delete(client);
+      client.destroy();
+    }
+  }
+}, SSE_HEARTBEAT_MS);
+sseHeartbeatTimer.unref();
+
 let polling = false;
 let shuttingDown = false;
 let sourceTimer = null;
@@ -179,7 +246,8 @@ let consecutiveSourceErrors = 0;
 
 async function updateSources() {
   if (config.demo) {
-    updateDemo(store);
+    updateDemo(store, Date.now(), config.displayTimeZone);
+    scheduleSseBroadcast();
     return;
   }
   if ((!pollUnifiSnmp && !config.unifiApiKey) || polling) return;
@@ -200,6 +268,7 @@ async function updateSources() {
     } catch (persistError) {
       console.error("Failed to persist network state:", persistError?.message || persistError);
     }
+    scheduleSseBroadcast();
   } catch (error) {
     consecutiveSourceErrors += 1;
     try {
@@ -212,6 +281,7 @@ async function updateSources() {
     } catch (persistError) {
       console.error("Failed to persist network error state:", persistError?.message || persistError);
     }
+    scheduleSseBroadcast();
   } finally {
     polling = false;
   }
@@ -304,13 +374,35 @@ const server = createServer(async (request, response) => {
       return await json(response, 200, dashboard());
     }
     if (request.method === "GET" && url.pathname === PUBLIC_STATUS_PATH) {
-      const status = buildPublicStatus(dashboard(), {
-        instanceId,
-        serverVersion: packageMetadata.version,
-      });
+      const status = publicStatusSnapshot();
       return await json(response, 200, url.searchParams.get("view") === "summary"
         ? buildStatusSummary(status)
         : status);
+    }
+    if (request.method === "GET" && url.pathname === EVENTS_PATH) {
+      if (sseClients.size >= MAX_SSE_CLIENTS) {
+        return await json(response, 503, { error: "Too many SSE subscribers" });
+      }
+      request.setTimeout?.(0);
+      response.setTimeout?.(0);
+      response.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        connection: "keep-alive",
+        "x-accel-buffering": "no",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "SAMEORIGIN",
+      });
+      sseClients.add(response);
+      const cleanup = () => {
+        sseClients.delete(response);
+      };
+      request.on("close", cleanup);
+      response.on("close", cleanup);
+      response.on("error", cleanup);
+      response.write(`event: status\ndata: ${JSON.stringify(publicStatusSnapshot())}\n\n`);
+      return;
     }
     if (["GET", "HEAD"].includes(request.method) && url.pathname === UI_REVISION_PATH) {
       const body = Buffer.from(JSON.stringify({ revision: uiRevision }));
@@ -429,6 +521,7 @@ const server = createServer(async (request, response) => {
         throw error;
       }
       await store.setMachine(snapshot);
+      scheduleSseBroadcast();
       return await json(response, 202, {
         accepted: true,
         machineId: snapshot.machineId,
@@ -519,9 +612,18 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log(`Received ${signal}, shutting down`);
   if (sourceTimer) clearTimeout(sourceTimer);
+  if (sseBroadcastTimer) clearTimeout(sseBroadcastTimer);
+  clearInterval(sseHeartbeatTimer);
   clearInterval(machinePruneTimer);
   clearInterval(fleetHistoryTimer);
   clearInterval(haTimer);
+  for (const client of [...sseClients]) {
+    sseClients.delete(client);
+    try {
+      client.end();
+      client.destroy();
+    } catch { /* ignore */ }
+  }
   pollUnifiSnmp?.close?.();
   server.close();
   server.closeIdleConnections?.();
@@ -546,6 +648,15 @@ async function recordFleetHistory() {
     at: current.generatedAt,
     tps: current.fleet.oneMinuteTps,
   });
+  await store.recordDailySample({
+    at: current.generatedAt,
+    oneMinuteTps: current.fleet.oneMinuteTps,
+    oneMinuteCachedInputTokens: current.fleet.oneMinuteCachedInputTokens,
+    oneMinuteReasoningOutputTokens: current.fleet.oneMinuteReasoningOutputTokens,
+    oneMinuteRequests: current.fleet.oneMinuteRequests,
+    activeSessions: current.fleet.activeSessions,
+  }, { timeZone: config.displayTimeZone });
+  scheduleSseBroadcast();
 }
 
 function scheduleFleetHistorySample() {

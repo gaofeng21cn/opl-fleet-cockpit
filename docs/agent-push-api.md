@@ -37,6 +37,11 @@ trusted-LAN/private-VPN access boundary as the display; see
 [security](security.md). The full status, Web display, Kiosk, and iOS client
 remain available for persistent observation and detailed trends.
 
+Display clients may also subscribe to `GET /api/v1/events` (`text/event-stream`),
+which emits real-time `status` events (the same sanitized `/api/v1/status`
+payload including `daily` burn/peak/streak rollups and `harnesses` breakdowns)
+with automatic polling fallback when streaming is unavailable.
+
 ## Push request
 
 ```http
@@ -83,6 +88,11 @@ exact JSON bytes. The server rejects stale timestamps and repeated nonces.
     "requests": 19
   },
   "activeSessions": 2,
+  "memoryPercent": 64.2,
+  "harnesses": {
+    "codex": { "tps": 124.5, "activeSessions": 2, "requests": 5 },
+    "antigravity": { "tps": 0, "activeSessions": 1, "requests": 0 }
+  },
   "oplFleet": {
     "schema": "opl_fleet_agent_telemetry.v1",
     "product": "OPL Fleet Agent",
@@ -114,7 +124,10 @@ exact JSON bytes. The server rejects stale timestamps and repeated nonces.
 Gateway requires snapshot `schemaVersion` 3, exact product/schema/authority
 values, a `stableNodeID` matching the URL `machineId`, a bounded semantic agent
 version, known modes and capabilities, and no unknown envelope or top-level
-fields. Snapshots without `oplFleet` discard unknown top-level fields.
+fields. Optional `harnesses` entries follow the strict key allowlist
+(`codex`, `antigravity`, `claude`, `gemini`, `opencode`, `cursor`,
+`cromma_bees`, `other`) with only aggregate numeric metrics (`tps`,
+`activeSessions`, `requests`). Snapshots without `oplFleet` discard unknown top-level fields.
 There is no time-based migration switch in the normalizer. In both paths,
 only the normalized allowlist is persisted or projected.
 

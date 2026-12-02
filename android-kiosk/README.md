@@ -11,7 +11,10 @@ On a rooted dedicated display, it also performs trusted unattended upgrades
 from the selected Ambient Ops server.
 
 The visible kiosk prevents Android's inactivity timeout, but never wakes a
-display that the user turned off. Boot, package replacement, discovery, and
+display that the user turned off. When the ambient display frontend requests
+circadian screen dimming (for example on the standby clock at night), the WebView
+bridge `AmbientOpsNative.setScreenBrightness` adjusts window brightness cleanly
+within clamped bounds without altering screen wake state. Boot, package replacement, discovery, and
 update checks may restore the Home activity in the background without turning
 the screen on. When the user turns the screen back on, the existing activity
 returns directly to the dashboard.

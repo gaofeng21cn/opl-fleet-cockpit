@@ -21,6 +21,17 @@ const OPL_FLEET_FIELDS = new Set([
   "capabilities",
   "authority",
 ]);
+const ALLOWED_HARNESS_KEYS = new Set([
+  "codex",
+  "antigravity",
+  "claude",
+  "gemini",
+  "opencode",
+  "cursor",
+  "cromma_bees",
+  "other",
+]);
+const HARNESS_METRIC_FIELDS = new Set(["tps", "activeSessions", "requests"]);
 const SNAPSHOT_V3_FIELDS = new Set([
   "schemaVersion",
   "machineName",
@@ -35,6 +46,7 @@ const SNAPSHOT_V3_FIELDS = new Set([
   "memoryPercent",
   "network",
   "pet",
+  "harnesses",
   "oplFleet",
 ]);
 
@@ -45,6 +57,7 @@ export function normalizeSnapshot(machineId, payload, receivedAt = new Date()) {
   const oplFleet = payload.oplFleet === undefined
     ? null
     : normalizeOplFleet(machineId, payload);
+  const strict = Boolean(oplFleet);
   const candidateGeneratedAt = new Date(payload.generatedAt || receivedAt);
   const futureLimit = receivedAt.valueOf() + 5 * 60 * 1000;
   const safeGeneratedAt = Number.isNaN(candidateGeneratedAt.valueOf()) || candidateGeneratedAt.valueOf() > futureLimit
@@ -68,6 +81,7 @@ export function normalizeSnapshot(machineId, payload, receivedAt = new Date()) {
     memoryPercent: optionalPercent(payload.memoryPercent),
     network: normalizeHostNetwork(payload.network, safeGeneratedAt),
     pet: normalizePet(payload.pet, safeGeneratedAt),
+    harnesses: normalizeHarnesses(payload.harnesses, strict),
     oplFleet,
   };
 }
@@ -173,6 +187,32 @@ function optionalPercent(value) {
   return Math.max(0, Math.min(100, finite(value, 0)));
 }
 
+function normalizeHarnesses(harnesses, strict = false) {
+  if (harnesses === undefined || harnesses === null) return null;
+  if (typeof harnesses !== "object" || Array.isArray(harnesses)) {
+    if (strict) throw new TypeError("harnesses must be an object");
+    return null;
+  }
+  const normalized = {};
+  for (const [key, entry] of Object.entries(harnesses)) {
+    if (!ALLOWED_HARNESS_KEYS.has(key)) {
+      if (strict) throw new TypeError(`harnesses contains an unsupported key: ${key}`);
+      continue;
+    }
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      if (strict) throw new TypeError(`harnesses.${key} must be an object`);
+      continue;
+    }
+    if (strict) assertKnownFields(entry, HARNESS_METRIC_FIELDS, `harnesses.${key}`);
+    normalized[key] = {
+      tps: Math.max(0, finite(entry.tps)),
+      activeSessions: Math.max(0, Math.round(finite(entry.activeSessions))),
+      requests: Math.max(0, Math.round(finite(entry.requests))),
+    };
+  }
+  return Object.keys(normalized).length ? normalized : null;
+}
+
 function normalizeHostNetwork(network, generatedAt) {
   if (!network || typeof network !== "object" || Array.isArray(network)) return null;
   const downloadMbps = optionalNumber(network.downloadMbps);
@@ -234,6 +274,7 @@ export function buildDashboard({
   machineHistory = new Map(),
   machineNetworkHistory = new Map(),
   fleetHistory = [],
+  daily = null,
   network,
   history,
   demo,
@@ -276,16 +317,29 @@ export function buildDashboard({
   let oneMinuteTps = 0;
   let fiveMinuteTps = 0;
   let activeSessions = 0;
+  let oneMinuteRequests = 0;
+  let fiveMinuteRequests = 0;
+  let oneMinuteInputTokens = 0;
+  let oneMinuteCachedInputTokens = 0;
+  let oneMinuteOutputTokens = 0;
+  let oneMinuteReasoningOutputTokens = 0;
   let weightedCache = 0;
   let cacheWeight = 0;
   let cpuTotal = 0;
   let cpuReportedMachineCount = 0;
   let memoryTotal = 0;
   let memoryReportedMachineCount = 0;
+  const harnessTotals = {};
   for (const machine of aggregateMachines) {
     oneMinuteTps += machine.oneMinute.tps;
     fiveMinuteTps += machine.fiveMinutes.tps;
     activeSessions += machine.activeSessions;
+    oneMinuteRequests += Number(machine.oneMinute?.requests) || 0;
+    fiveMinuteRequests += Number(machine.fiveMinutes?.requests) || 0;
+    oneMinuteInputTokens += Number(machine.oneMinute?.inputTokens) || 0;
+    oneMinuteCachedInputTokens += Number(machine.oneMinute?.cachedInputTokens) || 0;
+    oneMinuteOutputTokens += Number(machine.oneMinute?.outputTokens) || 0;
+    oneMinuteReasoningOutputTokens += Number(machine.oneMinute?.reasoningOutputTokens) || 0;
     const weight = Math.max(machine.oneMinute.inputTokens, 1);
     weightedCache += machine.cachePercent * weight;
     cacheWeight += weight;
@@ -297,6 +351,17 @@ export function buildDashboard({
       memoryTotal += machine.memoryPercent;
       memoryReportedMachineCount += 1;
     }
+    if (machine.harnesses && typeof machine.harnesses === "object") {
+      for (const [key, entry] of Object.entries(machine.harnesses)) {
+        if (!ALLOWED_HARNESS_KEYS.has(key) || !entry) continue;
+        if (!harnessTotals[key]) {
+          harnessTotals[key] = { tps: 0, activeSessions: 0, requests: 0 };
+        }
+        harnessTotals[key].tps += Math.max(0, finite(entry.tps));
+        harnessTotals[key].activeSessions += Math.max(0, Math.round(finite(entry.activeSessions)));
+        harnessTotals[key].requests += Math.max(0, Math.round(finite(entry.requests)));
+      }
+    }
   }
 
   const liveMachines = renderedMachines.filter((machine) => machine.status === "live").length;
@@ -307,11 +372,18 @@ export function buildDashboard({
   const codexStatus = liveMachines > 0 ? "live" : staleMachines > 0 ? "stale" : "error";
   const renderedNetwork = networkFreshness(network, now, liveAfterSeconds, staleAfterSeconds);
   const networkStatus = renderedNetwork.status;
+  const harnesses = Object.keys(harnessTotals).length ? harnessTotals : null;
 
   const aggregate = {
     status: codexStatus,
     oneMinuteTps,
     fiveMinuteTps,
+    oneMinuteRequests,
+    fiveMinuteRequests,
+    oneMinuteInputTokens,
+    oneMinuteCachedInputTokens,
+    oneMinuteOutputTokens,
+    oneMinuteReasoningOutputTokens,
     cachePercent: cacheWeight ? Math.round(weightedCache / cacheWeight) : 0,
     activeSessions,
     cpuPercent: cpuReportedMachineCount ? Math.round(cpuTotal / cpuReportedMachineCount) : null,
@@ -322,6 +394,7 @@ export function buildDashboard({
     liveMachineCount: liveMachines,
     staleMachineCount: staleMachines,
     workingMachineCount: workingMachines,
+    harnesses,
     tpsHistory: Array.isArray(fleetHistory) ? fleetHistory : [],
   };
 
@@ -332,6 +405,7 @@ export function buildDashboard({
     network: { ...renderedNetwork, history },
     fleet: aggregate,
     codex: { ...aggregate },
+    daily: daily || null,
     machines: renderedMachines,
   };
 }
