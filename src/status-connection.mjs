@@ -29,6 +29,11 @@ export function displayConnectionConfiguration(locationLike = globalThis.locatio
   });
 }
 
+export function eventsEndpointForStatus(statusEndpoint) {
+  if (statusEndpoint === "/api/v1/status") return "/api/v1/events";
+  return null;
+}
+
 export function resolveStatusAssetURLs(status, statusEndpoint) {
   if (!status || !/^https?:\/\//i.test(statusEndpoint || "")) return status;
 

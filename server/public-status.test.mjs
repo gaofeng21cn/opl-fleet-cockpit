@@ -69,6 +69,9 @@ test("projects the dashboard into a versioned mobile contract", () => {
   assert.equal(status.capabilities.hostNetwork, true);
   assert.equal(status.capabilities.webDisplay, true);
   assert.equal(status.capabilities.liveActivityPush, false);
+  assert.equal(status.capabilities.eventsStream, true);
+  assert.equal(status.capabilities.dailyTelemetry, true);
+  assert.equal(status.capabilities.harnesses, true);
   assert.equal(status.machines[0].loadVisualState.modelVersion, 1);
   assert.equal(status.machines[0].loadVisualState.state, "constrained");
   assert.equal(status.machines[0].oplFleet.product, "OPL Fleet Agent");

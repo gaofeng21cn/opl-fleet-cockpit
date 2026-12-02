@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   connectionAfterFailure,
   displayConnectionConfiguration,
+  eventsEndpointForStatus,
   resolveStatusAssetURLs,
 } from "../src/status-connection.mjs";
 
@@ -59,4 +60,9 @@ test("resolves Direct pet assets only on the status endpoint origin", () => {
   }, "http://192.168.1.8:47321/api/v1/status");
   assert.equal(rejected.machines[0].pet.assetUrl, null);
   assert.equal(rejected.machines[0].pet.assetUrlTrustedOrigin, false);
+});
+
+test("enables SSE events only for same-origin Gateway status endpoint", () => {
+  assert.equal(eventsEndpointForStatus("/api/v1/status"), "/api/v1/events");
+  assert.equal(eventsEndpointForStatus("http://192.168.1.8:47321/api/v1/status"), null);
 });

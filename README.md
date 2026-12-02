@@ -86,9 +86,13 @@ aggregates on each computer. Prompts, responses, session identifiers, repository
 paths and credentials are outside the telemetry contract. Desktop senders pair
 once and sign snapshots with per-device keys.
 
-The Gateway ships the server and browser displays in one container. Android
-and iOS can discover either the Gateway (Fleet) or a single LAN Agent (Direct).
-Direct mode needs no Gateway. Prometheus and Home Assistant are downstream consumers.
+The Gateway ships the server and browser displays in one container, streaming live
+updates over SSE (`/api/v1/events`) with five desk-display views (`Vibe` with
+`Hive`/`Reactor`/`Synth`/`Workbench` stages, `Pulse` dual-channel oscilloscope,
+`Machines`, holographic `Pet`, and standby `Chrono` clock/arena) plus switchable
+color themes. Android and iOS can discover either the Gateway (Fleet) or a single
+LAN Agent (Direct). Direct mode needs no Gateway. Prometheus and Home Assistant
+are downstream consumers.
 
 ## Install
 

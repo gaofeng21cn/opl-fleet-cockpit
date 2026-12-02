@@ -454,3 +454,66 @@ test("buildHealthSummary matches buildDashboard across live, stale, error, and e
     });
   }
 });
+
+test("normalizes allowlisted harnesses and aggregates live fleet harness metrics", () => {
+  const now = new Date("2026-07-25T00:00:10.000Z");
+  const validEnvelope = {
+    schema: "opl_fleet_agent_telemetry.v1",
+    product: "OPL Fleet Agent",
+    stableNodeID: "mac",
+    agentVersion: "0.2.58",
+    modes: ["local", "direct", "fleet"],
+    capabilities: ["local_codex_telemetry", "host_dashboard"],
+    authority: "node_agent",
+  };
+
+  assert.throws(
+    () => normalizeSnapshot("mac", {
+      schemaVersion: 3,
+      oplFleet: validEnvelope,
+      harnesses: { unknown_harness: { tps: 10, activeSessions: 1, requests: 1 } },
+    }, now),
+    /unsupported key/,
+  );
+  assert.throws(
+    () => normalizeSnapshot("mac", {
+      schemaVersion: 3,
+      oplFleet: validEnvelope,
+      harnesses: { codex: { tps: 10, prompt: "nope" } },
+    }, now),
+    /unknown fields: prompt/,
+  );
+
+  const machines = new Map([
+    ["mac", normalizeSnapshot("mac", {
+      schemaVersion: 3,
+      generatedAt: now,
+      oneMinute: { tps: 120, requests: 6, inputTokens: 6000, cachedInputTokens: 4800, outputTokens: 1200, reasoningOutputTokens: 300 },
+      activeSessions: 3,
+      harnesses: {
+        codex: { tps: 90, activeSessions: 2, requests: 4 },
+        antigravity: { tps: 30, activeSessions: 1, requests: 2 },
+        cromma_bees: { tps: 0, activeSessions: 2, requests: 0 },
+      },
+      oplFleet: validEnvelope,
+    }, now)],
+    ["ws", normalizeSnapshot("ws", {
+      generatedAt: now,
+      oneMinute: { tps: 80, requests: 4 },
+      activeSessions: 2,
+      harnesses: {
+        codex: { tps: 80, activeSessions: 2, requests: 4 },
+        ignored_legacy_key: { tps: 999 },
+      },
+    }, now)],
+  ]);
+
+  const dashboard = buildDashboard({ machines, network: { status: "live" }, history: [], demo: false }, { now });
+  assert.equal(dashboard.fleet.oneMinuteRequests, 10);
+  assert.equal(dashboard.fleet.oneMinuteReasoningOutputTokens, 300);
+  assert.deepEqual(dashboard.fleet.harnesses, {
+    codex: { tps: 170, activeSessions: 4, requests: 8 },
+    antigravity: { tps: 30, activeSessions: 1, requests: 2 },
+    cromma_bees: { tps: 0, activeSessions: 2, requests: 0 },
+  });
+});
