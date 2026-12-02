@@ -35,9 +35,7 @@ import {
 } from "lucide-react";
 import {
   petAnimationForState,
-  petFrameAtElapsed,
   petFramePosition,
-  petPlaybackForState,
   petSpriteGrid,
   petSpriteKey,
   resolvePetSpriteUrl,
@@ -45,6 +43,7 @@ import {
   selectedMachineIdForFollowMode,
   shouldReducePetMotion,
 } from "./pet-display.mjs";
+import { buildNaturalPetTimeline, sampleNaturalPetMotion } from "./pet-motion.mjs";
 import { fetchWithTimeout } from "./http.mjs";
 import {
   connectionAfterFailure,
@@ -438,7 +437,7 @@ function Dashboard({ statusState, displayConnection }) {
   const scopedNetwork = networkForDisplay(status, displayScope, selectedMachine);
   const scopedCodex = codexForDisplay(status, displayScope, selectedMachine);
   const fleet = fleetForStatus(status);
-  const palette = themeCanvasPalette(theme);
+  const palette = useMemo(() => themeCanvasPalette(theme), [theme]);
   const prefersReducedMotion = usePrefersReducedMotion();
   const reduceMotion = motionPaused || shouldReduceKioskMotion(navigator.userAgent, prefersReducedMotion);
 
@@ -455,7 +454,7 @@ function Dashboard({ statusState, displayConnection }) {
   const revealCapsule = useCallback(() => {
     setCapsuleOpen(true);
     if (capsuleTimer.current) clearTimeout(capsuleTimer.current);
-    capsuleTimer.current = setTimeout(() => setCapsuleOpen(false), 6000);
+    capsuleTimer.current = setTimeout(() => setCapsuleOpen(false), 7500);
   }, []);
 
   const navigateView = useCallback((nextView, manual = true) => {
@@ -716,7 +715,7 @@ function Dashboard({ statusState, displayConnection }) {
 
   return (
     <div
-      className={`app-shell ${immersive ? "is-immersive" : "is-framed"} ${isAlert ? "has-edge-alert" : ""} state-tone-${activeState.id}`}
+      className={`app-shell ${immersive ? "is-immersive" : "is-framed"} ${capsuleOpen ? "has-capsule-open" : ""} ${isAlert ? "has-edge-alert" : ""} state-tone-${activeState.id}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -931,7 +930,7 @@ function ImmersiveBar({ status, connection, transport, view, displayScope, onDis
             <time>{formatTime(now, status.site?.timeZone)}</time>
           </button>
           <button type="button" className="immersive-hud-btn" onClick={onOpenHud} aria-label="Open geek diagnostics">
-            <SlidersHorizontal size={12} />
+            <SlidersHorizontal size={15} />
           </button>
         </div>
       </div>
@@ -1262,19 +1261,28 @@ function VibeStageCanvas({ visual, palette, reduceMotion, paused, lastArrivalAt 
 
     let width = 0;
     let height = 0;
-    const resize = () => {
+    const startedAt = performance.now();
+    const resize = (repaint = false) => {
       const bounds = host.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = Math.max(1, bounds.width);
-      height = Math.max(1, bounds.height);
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const nextCssW = Math.max(1, Math.round(bounds.width));
+      const nextCssH = Math.max(1, Math.round(bounds.height));
+      const nextBufW = Math.max(1, Math.round(nextCssW * dpr));
+      const nextBufH = Math.max(1, Math.round(nextCssH * dpr));
+      const changed = canvas.width !== nextBufW || canvas.height !== nextBufH || width !== nextCssW || height !== nextCssH;
+      if (!changed) return;
+      width = nextCssW;
+      height = nextCssH;
+      canvas.width = nextBufW;
+      canvas.height = nextBufH;
+      context.setTransform(nextBufW / width, 0, 0, nextBufH / height, 0, 0);
+      if (repaint) {
+        const arrivalAgeMs = arrivalRef.current ? Math.max(0, Date.now() - arrivalRef.current) : -1;
+        paintVibeStage(context, width, height, performance.now() - startedAt, { ...visualRef.current, arrivalAgeMs }, assets, paletteRef.current);
+      }
     };
-    resize();
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(resize) : null;
+    resize(false);
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => resize(true)) : null;
     observer?.observe(host);
 
     const operatorImg = new Image();
@@ -1289,7 +1297,6 @@ function VibeStageCanvas({ visual, palette, reduceMotion, paused, lastArrivalAt 
     operatorImg.onload = () => { assets.operatorWorkbench = operatorImg; };
     fleetImg.onload = () => { assets.fleetWorkstation = fleetImg; };
 
-    const startedAt = performance.now();
     let frameId = null;
     let lastPaintAt = -Infinity;
 
@@ -1374,6 +1381,7 @@ function PulseView({
           gridColor={palette.grid}
           bgColor={palette.bg}
           mutedColor={palette.muted}
+          textColor={palette.text}
           unit="Mbps"
           emptyLabel={displayScope === "fleet" ? "Waiting for WAN & Compute samples" : "Waiting for Host samples"}
           lastArrivalAt={lastArrivalAt}
@@ -1385,7 +1393,7 @@ function PulseView({
       <div className="pulse-bottom-strip">
         <PulseFact label="5M TPS" value={formatTps(codex.fiveMinuteTps)} />
         <PulseFact label="CACHE" value={`${codex.cachePercent || 0}%`} tone="primary" />
-        <PulseFact label="MEM / CPU" value={`${mem === null ? "—" : Math.round(mem)}% / ${cpu === null ? "—" : Math.round(cpu)}%`} />
+        <PulseFact label="MEM / CPU" value={`${mem === null ? "—" : Math.round(mem)}/${cpu === null ? "—" : Math.round(cpu)}%`} />
         {displayScope === "fleet" ? (
           <PulseFact label="CLIENTS" value={clients.value} />
         ) : (
@@ -1600,6 +1608,7 @@ function MachineInspectorBody({ machine, palette, reduceMotion, paused, lastArri
           gridColor={palette.grid}
           bgColor={palette.bg}
           mutedColor={palette.muted}
+          textColor={palette.text}
           unit="TPS"
           emptyLabel="NO RECENT TPS SAMPLES"
           lastArrivalAt={lastArrivalAt}
@@ -1661,22 +1670,29 @@ function PetPedestalCanvas({ stateId, activity, palette, reduceMotion, paused })
 
     let width = 0;
     let height = 0;
-    const resize = () => {
+    const startedAt = performance.now();
+    const resize = (repaint = false) => {
       const bounds = host.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = Math.max(1, bounds.width);
-      height = Math.max(1, bounds.height);
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const nextCssW = Math.max(1, Math.round(bounds.width));
+      const nextCssH = Math.max(1, Math.round(bounds.height));
+      const nextBufW = Math.max(1, Math.round(nextCssW * dpr));
+      const nextBufH = Math.max(1, Math.round(nextCssH * dpr));
+      const changed = canvas.width !== nextBufW || canvas.height !== nextBufH || width !== nextCssW || height !== nextCssH;
+      if (!changed) return;
+      width = nextCssW;
+      height = nextCssH;
+      canvas.width = nextBufW;
+      canvas.height = nextBufH;
+      context.setTransform(nextBufW / width, 0, 0, nextBufH / height, 0, 0);
+      if (repaint) {
+        paintPetPedestal(context, width, height, performance.now() - startedAt, stateRef.current, stateRef.current.palette);
+      }
     };
-    resize();
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(resize) : null;
+    resize(false);
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => resize(true)) : null;
     observer?.observe(host);
 
-    const startedAt = performance.now();
     let frameId = null;
     let lastPaintAt = -Infinity;
     const paint = (timestamp) => {
@@ -1717,13 +1733,13 @@ function FleetPetView({ status, machines, fleet }) {
             return (
               <div className={`fleet-pet-node ${machine.status}`} key={machine.machineId}>
                 {pet && spriteUrl ? (
-                  <PetSprite key={petSpriteKey(machine, pet)} pet={pet} machineName={machine.machineName} spriteUrl={spriteUrl} />
+                  <PetSprite key={petSpriteKey(machine, pet)} pet={pet} machineName={machine.machineName} spriteUrl={spriteUrl} tps={machine.oneMinute?.tps} />
                 ) : (
                   <div className="fleet-pet-machine" aria-hidden="true"><Monitor /></div>
                 )}
                 <div className="fleet-pet-meta">
                   <strong>{machine.machineName}</strong>
-                  <span>{machineActivity(machine).label} · {formatTps(machine.oneMinute?.tps)} TPS</span>
+                  <span>{machineActivity(machine).label} · {formatTps(machine.oneMinute?.tps)} t/s</span>
                   <small>{machine.activeSessions || 0} sess · {machine.oneMinute?.requests || 0} rpm</small>
                 </div>
               </div>
@@ -1789,6 +1805,9 @@ function HostPetView({ machines, selected, followMode, onFollowMode, onSelect, p
               pet={pet}
               machineName={selected.machineName}
               spriteUrl={spriteUrl}
+              tps={selected.oneMinute?.tps}
+              allowPatrol
+              paused={paused}
             />
             <div className="pet-identity">
               <strong>{pet.displayName}</strong>
@@ -1861,8 +1880,15 @@ function ChronoView({ status, fleet, codex, displayScope, selected, isKioskUa, p
   const working = activeTps > 0.05 || (codex.activeSessions || 0) > 0;
   const timeZone = status.site?.timeZone || "Asia/Shanghai";
 
-  const hm = formatTime(now, timeZone);
-  const sec = new Intl.DateTimeFormat("en-GB", { second: "2-digit", timeZone }).format(now);
+  const [hh, mm, rawSec] = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZone,
+  }).format(now).split(":");
+  const hm = `${hh}:${mm}`;
+  const sec = String(rawSec || "00").padStart(2, "0");
   const dateLabel = new Intl.DateTimeFormat("en-CA", {
     year: "numeric",
     month: "short",
@@ -2260,30 +2286,79 @@ function PetMachineControl({ machines, selected, followMode, onFollowMode, onSel
   );
 }
 
-function PetSprite({ pet, machineName, spriteUrl }) {
-  const frameRef = useRef(null);
+function PetSprite({ pet, machineName, spriteUrl, tps = 0, allowPatrol = false, paused = false }) {
+  const actorRef = useRef(null);
+  const shadowRef = useRef(null);
+  const prevFrameRef = useRef(null);
+  const currFrameRef = useRef(null);
+  const tpsRef = useRef(tps);
+  const jumpTimerRef = useRef(null);
   const [transientState, setTransientState] = useState(null);
+  tpsRef.current = tps;
+
   const prefersReducedMotion = usePrefersReducedMotion();
-  const animationState = transientState || pet.state;
+  const petState = pet.state || "idle";
+  const petVersion = pet.spriteVersionNumber;
+  const petHash = pet.assetHash;
+  const animationState = transientState || petState;
   const animation = petAnimationForState(animationState);
-  const spriteGrid = petSpriteGrid(pet);
-  const reduceMotion = shouldReducePetMotion(navigator.userAgent, prefersReducedMotion);
+  const spriteGrid = petSpriteGrid({ spriteVersionNumber: petVersion });
+  const reduceMotion = paused || shouldReducePetMotion(navigator.userAgent, prefersReducedMotion);
+
+  useEffect(() => () => {
+    if (jumpTimerRef.current) clearTimeout(jumpTimerRef.current);
+  }, []);
 
   useEffect(() => {
-    const frameElement = frameRef.current;
-    if (!frameElement) return undefined;
+    const currEl = currFrameRef.current;
+    const prevEl = prevFrameRef.current;
+    const actorEl = actorRef.current;
+    const shadowEl = shadowRef.current;
+    if (!currEl || !prevEl || !actorEl || !shadowEl) return undefined;
 
-    const playback = petPlaybackForState(animationState, reduceMotion);
+    const grid = petSpriteGrid({ spriteVersionNumber: petVersion });
+    const timeline = buildNaturalPetTimeline(animationState, petVersion, reduceMotion);
     const startedAt = window.performance.now();
     let animationFrame = null;
-    let paintedFrameIndex = -1;
+    let lastTick = -Infinity;
+    let lastCurrPos = "";
+    let lastPrevPos = "";
+
     const paintFrame = (timestamp) => {
-      const frameIndex = petFrameAtElapsed(playback, timestamp - startedAt);
-      if (frameIndex !== paintedFrameIndex) {
-        frameElement.style.backgroundPosition = petFramePosition(playback.frames[frameIndex], pet);
-        paintedFrameIndex = frameIndex;
+      const budget = reduceMotion ? Number.POSITIVE_INFINITY : 28;
+      if (timestamp - lastTick >= budget || lastTick === -Infinity) {
+        lastTick = timestamp;
+        const motion = sampleNaturalPetMotion(timeline, timestamp - startedAt, {
+          state: animationState,
+          tps: tpsRef.current,
+          allowPatrol,
+          reduceMotion,
+        });
+        const currPos = `${grid.columnPosition(motion.currentFrame.columnIndex)} ${grid.rowPosition(motion.currentFrame.rowIndex)}`;
+        if (currPos !== lastCurrPos) {
+          currEl.style.backgroundPosition = currPos;
+          lastCurrPos = currPos;
+        }
+        const prevPos = `${grid.columnPosition(motion.previousFrame.columnIndex)} ${grid.rowPosition(motion.previousFrame.rowIndex)}`;
+        const showMorph = motion.crossfadeAlpha < 0.99 && prevPos !== currPos;
+        if (showMorph) {
+          if (prevPos !== lastPrevPos) {
+            prevEl.style.backgroundPosition = prevPos;
+            lastPrevPos = prevPos;
+          }
+          const prevOpacity = motion.crossfadeAlpha < 0.5 ? 1 : Math.max(0, 1 - (motion.crossfadeAlpha - 0.5) * 2);
+          prevEl.style.opacity = prevOpacity.toFixed(3);
+          currEl.style.opacity = motion.crossfadeAlpha.toFixed(3);
+        } else {
+          if (prevEl.style.opacity !== "0") prevEl.style.opacity = "0";
+          if (currEl.style.opacity !== "1") currEl.style.opacity = "1";
+        }
+
+        const dirScale = motion.flipX ? -1 : 1;
+        actorEl.style.transform = `translate3d(${motion.translateX.toFixed(2)}px, ${motion.translateY.toFixed(2)}px, 0) rotate(${motion.rotateDeg.toFixed(2)}deg) scale(${(dirScale * motion.scaleX).toFixed(4)}, ${motion.scaleY.toFixed(4)})`;
+        shadowEl.style.transform = `translate3d(${(motion.translateX * 0.8).toFixed(2)}px, 0, 0) scale(${motion.shadowScale.toFixed(3)}, 1)`;
       }
-      if (playback.loopStartIndex !== null && playback.frames.length > 1) {
+      if (!reduceMotion && !paused) {
         animationFrame = window.requestAnimationFrame(paintFrame);
       }
     };
@@ -2292,7 +2367,7 @@ function PetSprite({ pet, machineName, spriteUrl }) {
     return () => {
       if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
     };
-  }, [animationState, pet, pet.spriteVersionNumber, reduceMotion]);
+  }, [animationState, petHash, petVersion, reduceMotion, paused, allowPatrol]);
 
   const onPointerEnter = (event) => {
     if (event.pointerType === "mouse") setTransientState("jumping");
@@ -2300,26 +2375,44 @@ function PetSprite({ pet, machineName, spriteUrl }) {
   const onPointerLeave = (event) => {
     if (event.pointerType === "mouse") setTransientState(null);
   };
+  const onTapPet = () => {
+    setTransientState("jumping");
+    if (jumpTimerRef.current) clearTimeout(jumpTimerRef.current);
+    jumpTimerRef.current = setTimeout(() => setTransientState(null), 1500);
+  };
 
   return (
-    <div
-      className={`pet-sprite ${pet.state}`}
-      role="img"
-      aria-label={`${pet.displayName} on ${machineName}, ${PET_STATE_LABELS[pet.state] || pet.state}`}
+    <button
+      type="button"
+      className={`pet-sprite ${petState}`}
+      aria-label={`${pet.displayName} on ${machineName}, ${PET_STATE_LABELS[petState] || petState}`}
       data-pet-animation={animation.name}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
+      onClick={onTapPet}
     >
-      <div
-        ref={frameRef}
-        className="pet-sprite-frame"
-        aria-hidden="true"
-        style={{
-          backgroundImage: `url(${spriteUrl})`,
-          backgroundSize: spriteGrid.backgroundSize,
-        }}
-      />
-    </div>
+      <span ref={shadowRef} className="pet-ground-shadow" aria-hidden="true" />
+      <span ref={actorRef} className="pet-sprite-actor" aria-hidden="true">
+        <span
+          ref={prevFrameRef}
+          className="pet-sprite-frame pet-sprite-prev"
+          style={{
+            backgroundImage: `url(${spriteUrl})`,
+            backgroundSize: spriteGrid.backgroundSize,
+            opacity: 0,
+          }}
+        />
+        <span
+          ref={currFrameRef}
+          className="pet-sprite-frame"
+          style={{
+            backgroundImage: `url(${spriteUrl})`,
+            backgroundSize: spriteGrid.backgroundSize,
+            opacity: 1,
+          }}
+        />
+      </span>
+    </button>
   );
 }
 
@@ -2577,7 +2670,7 @@ function machineActivity(machine) {
   if (machine?.status === "error") return { active: false, label: "OFFLINE", detail: machine.platform };
   if (machine?.status === "stale") return { active: false, label: "IDLE", detail: "STALE TELEMETRY" };
   const currentTps = Number(machine.oneMinute?.tps || 0);
-  if (currentTps > 0.005) return { active: true, label: "WORKING", detail: machine.platform };
+  if (currentTps > 0.005) return { active: true, label: "WORKING", detail: "LIVE WORKLOAD" };
   if (Number(machine.fiveMinutes?.tps || 0) > 0.005) return { active: false, label: "IDLE", detail: "ACTIVE <5M" };
   return { active: false, label: "IDLE", detail: "STANDBY" };
 }

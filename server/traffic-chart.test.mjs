@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  downsampleOscilloscopeSeries,
   scaledTrafficY,
   smoothTrafficPath,
   smoothTrafficValues,
@@ -32,4 +33,16 @@ test("builds a bounded quadratic path and maps the scale peak to the chart top",
   assert.doesNotMatch(path, / C /);
   assert.equal(scaledTrafficY(10, 10, 50), 0);
   assert.equal(scaledTrafficY(0, 10, 50), 50);
+});
+
+test("downsamples dense oscilloscope series while preserving peaks and latest value", () => {
+  const dense = Array.from({ length: 300 }, (_, i) => (i === 142 ? 188.5 : 10 + (i % 3)));
+  dense[299] = 42.25;
+  const sampled = downsampleOscilloscopeSeries(dense, 100);
+  assert.equal(sampled.length, 100);
+  assert.ok(sampled.includes(188.5));
+  assert.equal(sampled.at(-1), 42.25);
+
+  const sparse = [3, 7, 12];
+  assert.deepEqual(downsampleOscilloscopeSeries(sparse, 100), sparse);
 });

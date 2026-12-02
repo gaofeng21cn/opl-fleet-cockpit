@@ -11,7 +11,7 @@
   --line: rgba(148, 173, 196, 0.16);
   --line-soft: rgba(148, 173, 196, 0.09);
   --text: #eef3f8;
-  --muted: #8292a2;
+  --muted: #95a8ba;
 
   --primary: #38d891;
   --secondary: #38bdf8;
@@ -29,7 +29,7 @@
   --line: rgba(74, 222, 128, 0.22);
   --line-soft: rgba(74, 222, 128, 0.11);
   --text: #dcfce7;
-  --muted: #659b78;
+  --muted: #7fb599;
   --primary: #4ade80;
   --secondary: #2dd4bf;
   --accent: #a3e635;
@@ -45,7 +45,7 @@
   --line: rgba(255, 176, 32, 0.22);
   --line-soft: rgba(255, 176, 32, 0.1);
   --text: #fff3db;
-  --muted: #a88d68;
+  --muted: #b99a6c;
   --primary: #ffb020;
   --secondary: #67e8f9;
   --accent: #ffd166;
@@ -61,7 +61,7 @@
   --line: rgba(255, 255, 255, 0.16);
   --line-soft: rgba(255, 255, 255, 0.08);
   --text: #ffffff;
-  --muted: #848b95;
+  --muted: #9ca6b2;
   --primary: #f5f5f7;
   --secondary: #a1a8b3;
   --accent: #ff2d42;
@@ -557,6 +557,10 @@ button {
   color: var(--muted);
   pointer-events: none;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .vibe-ticker { transition: opacity 0.15s ease-out; }
+}
+.app-shell.has-capsule-open .vibe-ticker { opacity: 0; }
 .ticker-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--state-color); flex: 0 0 auto; }
 .ticker-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -1020,12 +1024,38 @@ button {
   z-index: 2;
   width: min(32vw, 290px);
   aspect-ratio: 192 / 208;
-  overflow: hidden;
-  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.5));
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
   transform: translateY(-4%);
+  -webkit-tap-highlight-color: transparent;
 }
-.pet-sprite-frame { position: absolute; inset: 0; background-repeat: no-repeat; pointer-events: none; }
-.pet-sprite.failed { filter: grayscale(0.4) saturate(0.7); }
+.pet-ground-shadow {
+  position: absolute;
+  left: 20%;
+  right: 20%;
+  bottom: 4%;
+  height: 11%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0) 74%);
+  pointer-events: none;
+  will-change: transform;
+}
+.pet-sprite-actor {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  transform-origin: 50% 92%;
+  will-change: transform;
+  filter: drop-shadow(0 12px 16px rgba(0, 0, 0, 0.45));
+}
+.pet-sprite-frame { position: absolute; inset: 0; background-repeat: no-repeat; pointer-events: none; will-change: opacity; }
+.pet-sprite.failed .pet-sprite-actor { filter: grayscale(0.4) saturate(0.7); }
+.fleet-pet-node .pet-ground-shadow { display: none; }
 .pet-identity {
   position: absolute;
   z-index: 3;
@@ -1132,7 +1162,7 @@ button {
 .fleet-pet-node .pet-sprite { width: min(100%, 100px); }
 .fleet-pet-meta { min-width: 0; display: grid; gap: 3px; }
 .fleet-pet-meta strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fleet-pet-meta span { font-family: var(--font-mono); font-size: 10px; color: var(--primary); }
+.fleet-pet-meta span { font-family: var(--font-mono); font-size: 10px; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fleet-pet-meta small { font-family: var(--font-mono); font-size: 9px; color: var(--muted); }
 .fleet-pet-summary-card {
   grid-template-columns: 1fr;
@@ -1307,117 +1337,168 @@ dialog.geek-hud-dialog::backdrop {
 /* ==================== HTC 5G HUB: 1280x720 physical / 640x360 CSS LANDSCAPE ==================== */
 @media (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
   .app-shell.is-framed {
-    grid-template-rows: 34px minmax(0, 1fr) 38px;
+    grid-template-rows: 38px minmax(0, 1fr) 42px;
     padding: 0 5px 4px;
     gap: 4px;
   }
+  .app-shell.is-immersive {
+    grid-template-rows: 34px minmax(0, 1fr);
+  }
+  .immersive-row { padding: 0 8px; gap: 8px; }
+  .immersive-left, .immersive-corner { gap: 8px; }
+  .immersive-view-pill,
+  .immersive-scope-pill,
+  .immersive-pill,
+  .immersive-hud-btn {
+    position: relative;
+    height: 28px;
+    min-width: 44px;
+    padding: 0 10px;
+    font-size: 11px;
+    gap: 6px;
+  }
+  .immersive-view-pill::after,
+  .immersive-scope-pill::after,
+  .immersive-pill::after,
+  .immersive-hud-btn::after {
+    content: "";
+    position: absolute;
+    inset: -5px -3px;
+  }
+  .immersive-hud-btn { min-width: 36px; width: 36px; padding: 0; justify-content: center; }
+  .immersive-demo-tag { font-size: 9px; }
+
   .top-header { column-gap: 8px; }
-  .top-header h1 { font-size: 13px; }
+  .top-header h1 { font-size: 14px; }
   .header-site-name, .source-label, .header-status .divider { display: none; }
-  .top-header time { font-size: 14px; }
-  .scope-switch button { min-width: 42px; height: 22px; padding: 0 6px; font-size: 9px; }
-  .nav-tabs button { padding: 0 10px; }
+  .top-header time { font-size: 15px; }
+  .scope-switch button { min-width: 48px; height: 28px; padding: 0 8px; font-size: 10.5px; }
+  .nav-tabs button { padding: 0 12px; min-width: 44px; }
   .nav-tabs button span { display: none; }
+  .util-pill { height: 30px; padding: 0 10px; font-size: 10px; }
   .util-pill span { display: none; }
 
   /* Vibe 640x360 */
-  .vibe-view { grid-template-columns: minmax(0, 1.75fr) 186px; }
-  .vibe-stage-overlay-top { top: 6px; left: 7px; right: 7px; }
-  .fleet-badge, .skin-cycle-pill, .vibe-state-pill { height: 21px; padding: 0 6px; font-size: 8px; }
-  .vibe-ticker { left: 6px; right: 6px; bottom: 5px; height: 18px; padding: 0 6px; gap: 5px; font-size: 7.5px; letter-spacing: -0.02em; }
-  .desk-toast { top: 4px; padding: 1px 9px; font-size: 8.5px; }
+  .vibe-view { grid-template-columns: minmax(0, 1.56fr) 206px; }
+  .vibe-stage-overlay-top { top: 6px; left: 8px; right: 8px; }
+  .fleet-badge, .vibe-state-pill { height: 26px; padding: 0 8px; font-size: 10px; }
+  .skin-cycle-pill { position: relative; height: 30px; padding: 0 10px; font-size: 10.5px; }
+  .skin-cycle-pill::after { content: ""; position: absolute; inset: -6px -4px; }
+  .vibe-ticker { left: 6px; right: 6px; bottom: 5px; height: 22px; padding: 0 7px; gap: 6px; font-size: 9px; letter-spacing: -0.02em; }
+  .desk-toast { top: 6px; padding: 2px 10px; font-size: 10px; }
 
   .vibe-sidebar { grid-template-rows: 1.05fr 1fr 0.92fr 0.68fr; }
   .vibe-hero { padding: 6px 11px; gap: 3px; }
-  .vibe-hero-head { font-size: 8px; }
-  .vibe-hero-value strong { font-size: 32px; }
-  .vibe-hero-value small { font-size: 9px; }
+  .vibe-hero-head { font-size: 10px; }
+  .vibe-hero-value strong { font-size: 34px; }
+  .vibe-hero-value small { font-size: 10.5px; }
   .matrix-stat { padding: 4px 11px; }
-  .matrix-stat span { font-size: 8px; }
-  .matrix-stat strong { font-size: 16px; }
+  .matrix-stat span { font-size: 10px; }
+  .matrix-stat strong { font-size: 18px; }
   .vibe-harnesses { padding: 6px 11px; gap: 5px; align-content: center; }
-  .vibe-eff-row { font-size: 8.5px; }
-  .harness-pill { font-size: 8px; padding: 1.5px 5px; }
+  .vibe-eff-row { font-size: 10px; }
+  .harness-pill { font-size: 9.5px; padding: 2px 6px; }
   .vibe-arena-foot { padding: 5px 11px; gap: 8px; align-content: center; }
-  .vibe-arena-foot span { font-size: 7.5px; }
-  .vibe-arena-foot strong { font-size: 11px; }
+  .vibe-arena-foot span { font-size: 9.5px; }
+  .vibe-arena-foot strong { font-size: 13px; }
 
   /* Pulse 640x360 */
   .pulse-view {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 56px minmax(0, 1fr) 34px;
+    grid-template-rows: 62px minmax(0, 1fr) 40px;
   }
   .pulse-desktop-rail { display: none; }
-  .pulse-nodes-btn { display: inline-flex; font-size: 9px; padding: 0 10px; }
+  .pulse-bottom-strip { grid-template-columns: 0.95fr 0.85fr 1.3fr 0.85fr auto; }
+  .pulse-nodes-btn { display: inline-flex; font-size: 11px; padding: 0 12px; min-width: 78px; }
   .pulse-metric { padding: 0 10px; }
-  .pulse-metric span { font-size: 8px; }
-  .pulse-metric strong { font-size: 22px; }
-  .pulse-metric small { font-size: 8px; }
+  .pulse-metric span { font-size: 10px; }
+  .pulse-metric strong { font-size: 25px; }
+  .pulse-metric small { font-size: 10px; }
+  .pulse-legend-float { top: 7px; left: 10px; gap: 10px; font-size: 10.5px; }
   .pulse-fact { padding: 0 9px; }
-  .pulse-fact span { font-size: 8px; }
-  .pulse-fact strong { font-size: 12px; }
+  .pulse-fact span { font-size: 9.5px; }
+  .pulse-fact strong { font-size: 13.5px; }
 
   /* Machines 640x360 */
   .machines-view { grid-template-columns: minmax(0, 1fr); }
   .machines-view.scope-fleet .machine-inspector { display: none; }
   .machines-view.scope-host .machines-directory { display: none; }
-  .machines-directory { grid-template-rows: 30px minmax(0, 1fr) 36px; border-right: 0; }
-  .directory-head { font-size: 9px; padding: 0 10px; }
-  .directory-row { min-height: 52px; padding: 4px 10px; grid-template-columns: 18px minmax(0, 1fr) 114px 66px 68px 12px; }
+  .machines-directory { grid-template-rows: 32px minmax(0, 1fr) 40px; border-right: 0; }
+  .directory-head { font-size: 10.5px; padding: 0 10px; }
+  .directory-row { min-height: 54px; padding: 5px 10px; grid-template-columns: 20px minmax(0, 1fr) 104px 72px 74px 14px; }
+  .row-id strong { font-size: 13px; }
+  .row-id span { font-size: 10px; }
+  .row-harness-tag { font-size: 9.5px; padding: 1.5px 5px; }
+  .row-bars { font-size: 10px; }
+  .row-tps strong { font-size: 16px; }
+  .row-tps small { font-size: 9px; }
   .directory-footer > div { padding: 0 8px; }
-  .directory-footer span { font-size: 7.5px; }
-  .directory-footer strong { font-size: 11px; }
-  .host-tabs button { height: 28px; font-size: 10px; }
-  .inspector-body { padding: 8px 10px; gap: 6px; }
+  .directory-footer span { font-size: 9.5px; }
+  .directory-footer strong { font-size: 13px; }
+  .host-tabs button { height: 34px; font-size: 11px; padding: 0 12px; }
+  .inspector-body { padding: 6px 10px; gap: 6px; }
   .inspector-header { padding-bottom: 5px; }
-  .inspector-title h2 { font-size: 14px; }
-  .inspector-title span { font-size: 9px; }
-  .inspector-kpis .pulse-metric { padding: 5px 8px; }
-  .inspector-kpis .pulse-metric strong { font-size: 18px; }
+  .inspector-title h2 { font-size: 15px; }
+  .inspector-title span { font-size: 10.5px; }
+  .inspector-kpis .pulse-metric { padding: 4px 8px; }
+  .inspector-kpis .pulse-metric strong { font-size: 20px; }
   .inspector-tokens { gap: 8px; }
-  .token-bar > div { font-size: 8px; }
+  .token-bar > div { font-size: 10px; }
 
   /* Pet 640x360 */
-  .pet-view { grid-template-columns: minmax(0, 1.6fr) 190px; }
-  .pet-sprite { width: min(31vw, 195px); }
-  .pet-identity { left: 10px; bottom: 7px; }
-  .pet-identity strong { font-size: 13px; }
-  .pet-identity span { font-size: 9px; }
-  .pet-stage-harnesses { right: 8px; bottom: 7px; }
-  .pet-metrics { grid-template-rows: 78px minmax(0, 1fr) 32px; }
+  .pet-view { grid-template-columns: minmax(0, 1.46fr) 214px; }
+  .pet-sprite { width: min(30vw, 186px); }
+  .pet-identity { left: 10px; bottom: 8px; }
+  .pet-identity strong { font-size: 15px; }
+  .pet-identity span { font-size: 10.5px; }
+  .pet-stage-harnesses { right: 8px; bottom: 8px; }
+  .pet-metrics { grid-template-rows: 78px minmax(0, 1fr) 40px; }
   .pet-primary-metric { padding: 8px 12px; }
-  .pet-primary-metric > span { font-size: 9px; }
-  .pet-primary-metric strong { font-size: 32px; }
+  .pet-primary-metric > span { font-size: 10.5px; }
+  .pet-primary-metric strong { font-size: 34px; }
   .pet-token-stat { padding: 0 12px; }
-  .pet-token-label span { font-size: 9px; }
-  .pet-token-label small { font-size: 7.5px; }
-  .pet-token-value strong { font-size: 17px; }
-  .pet-host-status { padding: 0 10px; font-size: 8.5px; }
-  .pet-machine-control select { max-width: 96px; font-size: 9px; }
-  .fleet-pet-grid { width: 95%; height: 90%; gap: 5px; }
-  .fleet-pet-node { grid-template-columns: 56px minmax(0, 1fr); padding: 4px 7px; }
-  .fleet-pet-node .pet-sprite { width: 54px; }
-  .fleet-pet-meta strong { font-size: 10px; }
-  .fleet-pet-meta span { font-size: 8px; }
-  .fleet-pet-meta small { font-size: 7.5px; }
+  .pet-token-label span { font-size: 10.5px; }
+  .pet-token-label small { font-size: 9.5px; }
+  .pet-token-value strong { font-size: 19px; }
+  .pet-token-value small { font-size: 10px; }
+  .pet-host-status { padding: 0 8px; font-size: 10px; gap: 6px; }
+  .pet-machine-control { height: 32px; }
+  .pet-machine-control button { width: 34px; height: 32px; }
+  .pet-machine-control select { height: 32px; max-width: 108px; font-size: 11px; padding: 0 22px 0 8px; }
+  .fleet-pet-grid { width: 95%; height: 92%; gap: 6px; }
+  .fleet-pet-node { grid-template-columns: 60px minmax(0, 1fr); padding: 5px 8px; }
+  .fleet-pet-node .pet-sprite { width: 58px; }
+  .fleet-pet-meta strong { font-size: 12px; }
+  .fleet-pet-meta span { font-size: 9.5px; }
+  .fleet-pet-meta small { font-size: 9.5px; }
+  .fleet-pet-summary-head { font-size: 10px; }
   .fleet-pet-summary-card { grid-template-columns: 1fr; padding: 6px 9px; }
+  .fleet-pet-summary-grid span { font-size: 9.5px; }
+  .fleet-pet-summary-grid strong { font-size: 13px; }
 
   /* Chrono 640x360 */
-  .chrono-stage { width: 94%; gap: 10px; padding: 8px; }
-  .chrono-topline { font-size: 9px; }
-  .chrono-hm { font-size: 86px; }
+  .chrono-stage { width: 94%; gap: 8px; padding: 6px; }
+  .chrono-topline { font-size: 11px; }
+  .chrono-hm { font-size: 84px; }
   .chrono-sec { font-size: 28px; }
-  .arena-tile { padding: 7px 9px; }
-  .arena-tile-head { font-size: 8px; }
-  .arena-tile-val strong { font-size: 15px; }
+  .arena-tile { padding: 8px 10px; }
+  .arena-tile-head { font-size: 10px; }
+  .arena-tile-val strong { font-size: 17px; }
+  .arena-tile-val small { font-size: 10px; }
 
   /* Capsule & HUD 640x360 */
-  .floating-capsule { bottom: 6px; padding: 3px 6px; gap: 4px; }
-  .capsule-views button, .capsule-icon-btn { width: 26px; height: 26px; }
-  .capsule-pill-btn { height: 22px; padding: 0 7px; font-size: 9px; }
-  dialog.geek-hud-dialog { width: min(96vw, 580px); }
-  .hud-shell { padding: 10px 12px; gap: 8px; }
-  .hud-grid { gap: 8px 10px; }
+  .floating-capsule { bottom: 6px; padding: 5px 8px; gap: 6px; }
+  .capsule-views button, .capsule-icon-btn { width: 38px; height: 36px; }
+  .capsule-pill-btn { height: 36px; padding: 0 11px; font-size: 11px; }
+  dialog.geek-hud-dialog { width: min(96vw, 600px); max-height: 94dvh; }
+  .hud-shell { padding: 10px 14px; gap: 8px; }
+  .hud-header h2 { font-size: 13.5px; }
+  .hud-header span { font-size: 10.5px; }
+  .hud-close-btn { width: 34px; height: 34px; }
+  .hud-grid { gap: 8px 12px; }
+  .hud-section h3 { font-size: 10px; }
+  .hud-chips button, .hud-toggles button { height: 32px; padding: 0 10px; font-size: 10.5px; }
+  .hud-telemetry dl > div { font-size: 10.5px; padding: 2.5px 0; }
 }
 
 /* ==================== MOBILE PORTRAIT ==================== */
@@ -1428,6 +1509,7 @@ dialog.geek-hud-dialog::backdrop {
   .vibe-stage, .pet-stage { min-height: 300px; border-right: 0; border-bottom: 1px solid var(--line); }
   .pulse-view { grid-template-columns: 1fr; grid-template-rows: auto 260px auto; height: auto; }
   .pulse-desktop-rail { display: none; }
+  .pulse-bottom-strip { grid-template-columns: 0.95fr 0.85fr 1.3fr 0.85fr auto; }
   .pulse-top-strip { grid-template-columns: 1fr 1fr; }
   .pulse-bottom-strip { grid-template-columns: 1fr 1fr; }
   .chrono-arena { grid-template-columns: 1fr 1fr; }

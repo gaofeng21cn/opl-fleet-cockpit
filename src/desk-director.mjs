@@ -104,10 +104,10 @@ export function buildTickerEntry(previousStatus, nextStatus, { timeZone = "Asia/
     : null;
   const parts = [`${stamp} [FLEET] ${tpsText}`];
   if (lead) parts.push(lead);
-  parts.push(`${cachePercent}% cache`);
-  if (requests > 0) parts.push(`${requests} rpm`);
+  parts.push(`${cachePercent}% cch`);
   if (activeSessions > 0) parts.push(`${activeSessions} sess`);
-  if (Number.isFinite(Number(latencyMs)) && parts.length < 5) parts.push(`${Number(latencyMs).toFixed(1)}ms`);
+  else if (requests > 0) parts.push(`${requests} rpm`);
+  else if (Number.isFinite(Number(latencyMs))) parts.push(`${Number(latencyMs).toFixed(1)}ms`);
   return {
     id: `${nextStatus.generatedAt}:${Math.round(fleetTps)}:${activeSessions}`,
     text: parts.join(" · "),

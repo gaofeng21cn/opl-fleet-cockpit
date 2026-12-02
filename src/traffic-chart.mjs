@@ -58,6 +58,37 @@ export function scaledTrafficY(value, max, height) {
   return height - Math.min(height, Math.max(0, finite(value) / max * height));
 }
 
+export function downsampleOscilloscopeSeries(values, maxPoints = 110) {
+  if (!Array.isArray(values) || values.length === 0) return [];
+  const cap = Math.max(8, Math.round(maxPoints));
+  const clean = values.map((value) => Math.max(0, finite(value)));
+  if (clean.length <= cap) return clean;
+
+  // Divide preceding samples into (cap - 1) bins and keep the exact latest sample as NOW.
+  const precedingCount = clean.length - 1;
+  const binTotal = cap - 1;
+  const result = new Array(cap);
+  for (let b = 0; b < binTotal; b += 1) {
+    const start = Math.floor((b * precedingCount) / binTotal);
+    const end = Math.max(start + 1, Math.floor(((b + 1) * precedingCount) / binTotal));
+    let sum = 0;
+    for (let i = start; i < end; i += 1) sum += clean[i];
+    const mean = sum / (end - start);
+    let chosen = clean[start];
+    let maxDev = -1;
+    for (let i = start; i < end; i += 1) {
+      const dev = Math.abs(clean[i] - mean);
+      if (dev > maxDev) {
+        maxDev = dev;
+        chosen = clean[i];
+      }
+    }
+    result[b] = chosen;
+  }
+  result[cap - 1] = clean[clean.length - 1];
+  return result;
+}
+
 function niceCeiling(value) {
   const exponent = Math.floor(Math.log10(value));
   const magnitude = 10 ** exponent;
