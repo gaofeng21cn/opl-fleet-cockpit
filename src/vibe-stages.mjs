@@ -105,11 +105,11 @@ export function paintPetPedestal(context, width, height, elapsed, visual, palett
 function paintHiveSkin(context, width, height, elapsed, visual, palette) {
   const activity = clamp01(visual.activity);
   const stateColor = stateToneColor(visual.stateId, palette);
-  const topSafe = Math.max(32, height * 0.11);
-  const bottomSafe = Math.max(28, height * 0.1);
+  const topSafe = Math.max(40, height * 0.14);
+  const bottomSafe = Math.max(34, height * 0.125);
   const safeH = Math.max(120, height - topSafe - bottomSafe);
   const cx = width * 0.5;
-  const cy = topSafe + safeH * 0.47;
+  const cy = topSafe + safeH * 0.46;
   const minDim = Math.min(width, safeH);
   const pixel = Math.max(2, Math.round(minDim / 92));
 
@@ -120,7 +120,7 @@ function paintHiveSkin(context, width, height, elapsed, visual, palette) {
   const hubRadius = Math.max(24, Math.min(38, minDim * 0.155));
   const nodeR = Math.max(15, Math.min(24, minDim * 0.095));
   const orbitRx = Math.min(width * 0.33, safeH * 0.58 + 26);
-  const orbitRy = Math.min(safeH * 0.34, minDim * 0.34);
+  const orbitRy = Math.min(safeH * 0.375, minDim * 0.37);
 
   const nodePositions = nodes.map((node, index) => {
     const angle = -Math.PI / 2 + (index / Math.max(1, nodes.length)) * Math.PI * 2;
@@ -296,20 +296,20 @@ function drawHiveNode(context, node, radius, elapsed, palette) {
   }
 
   // Crisp rate metric inside hex (never overflows borders)
-  context.globalAlpha = node.active ? 1 : 0.7;
+  context.globalAlpha = node.active ? 1 : 0.78;
   context.fillStyle = node.active ? node.color : palette.muted;
-  context.font = `700 ${Math.max(8, Math.round(radius * 0.52))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  context.font = `700 ${Math.max(10, Math.round(radius * 0.52))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(node.sub, node.x, node.y);
 
   // Full machine/harness name cleanly below hex on dark backdrop pill
-  const labelFontSize = Math.max(8, Math.round(radius * 0.45));
+  const labelFontSize = Math.max(10, Math.round(radius * 0.48));
   context.font = `700 ${labelFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   const textW = context.measureText(node.label).width;
   const pillW = textW + 10;
   const pillH = labelFontSize + 5;
-  const pillY = node.y + radius + 5;
+  const pillY = node.y + radius + 3.5;
   context.globalAlpha = 0.84;
   context.fillStyle = palette.bg;
   context.fillRect(Math.round(node.x - pillW * 0.5), Math.round(pillY), Math.round(pillW), Math.round(pillH));
@@ -330,10 +330,10 @@ function drawCentralHive(context, cx, cy, radius, elapsed, visual, stateColor, p
   context.globalAlpha = 0.28 + activity * 0.35;
   context.lineWidth = 1.5;
   context.beginPath();
-  context.arc(cx, cy, radius * 1.4, rotation, rotation + Math.PI * 1.25);
+  context.arc(cx, cy, radius * 1.28, rotation, rotation + Math.PI * 1.25);
   context.stroke();
   context.beginPath();
-  context.arc(cx, cy, radius * 1.4, rotation + Math.PI, rotation + Math.PI * 1.72);
+  context.arc(cx, cy, radius * 1.28, rotation + Math.PI, rotation + Math.PI * 1.72);
   context.stroke();
 
   // Opaque backdrop first so lines never bleed through center typography
@@ -362,7 +362,7 @@ function drawCentralHive(context, cx, cy, radius, elapsed, visual, stateColor, p
   context.fillText(compactNum(visual.tps), cx, cy - radius * 0.14);
 
   context.fillStyle = stateColor;
-  context.font = `700 ${Math.max(7, Math.round(radius * 0.24))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  context.font = `700 ${Math.max(8.5, Math.round(radius * 0.26))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   context.fillText("TPS HIVE", cx, cy + radius * 0.28);
   context.restore();
 }
@@ -371,12 +371,12 @@ function paintReactorSkin(context, width, height, elapsed, visual, palette) {
   const activity = clamp01(visual.activity);
   const score = clamp01(visual.score);
   const stateColor = stateToneColor(visual.stateId, palette);
-  const topSafe = Math.max(32, height * 0.12);
-  const bottomSafe = Math.max(32, height * 0.12);
+  const topSafe = Math.max(40, height * 0.14);
+  const bottomSafe = Math.max(36, height * 0.13);
   const safeH = Math.max(120, height - topSafe - bottomSafe);
   const cx = width * 0.5;
-  const cy = topSafe + safeH * 0.48;
-  const outerR = Math.min(width * 0.37, safeH * 0.45);
+  const cy = topSafe + safeH * 0.47;
+  const outerR = Math.min(width * 0.36, safeH * 0.44);
 
   drawSubtleGrid(context, width, height, 26, palette.grid, 0.3);
   drawRadialGlow(context, cx, cy, outerR * 1.65, stateColor, 0.14 + activity * 0.26);
@@ -452,7 +452,7 @@ function paintReactorSkin(context, width, height, elapsed, visual, palette) {
   context.fillText(`${Math.round(score * 100)}% LOAD`, 0, outerR * 0.16);
 
   // Cleanly positioned in open bottom 90° wedge (no tick overlap!)
-  const labelFont = Math.max(8, Math.round(outerR * 0.1));
+  const labelFont = Math.max(10, Math.round(outerR * 0.11));
   context.font = `700 ${labelFont}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   context.fillStyle = palette.secondary;
   context.fillText(`CACHE ${Math.round(cacheRatio * 100)}%`, -outerR * 0.42, outerR * 0.86);
@@ -474,8 +474,8 @@ function paintSynthSkin(context, width, height, elapsed, visual, palette) {
   drawRadialGlow(context, width * 0.5, height * 0.6, width * 0.46, stateColor, 0.1 + activity * 0.2);
 
   const padX = Math.max(12, width * 0.04);
-  const topY = Math.max(38, height * 0.17);
-  const baseY = height - Math.max(32, height * 0.13);
+  const topY = Math.max(44, height * 0.18);
+  const baseY = height - Math.max(36, height * 0.14);
   const plotW = width - padX * 2;
   const plotH = Math.max(30, baseY - topY);
 
@@ -609,12 +609,12 @@ function paintFleetWorkbench(context, width, height, elapsed, visual, workstatio
   const nodes = visual.nodes.slice(0, 6);
   const cols = nodes.length <= 3 ? nodes.length : Math.ceil(nodes.length / 2);
   const rows = nodes.length <= 3 ? 1 : 2;
-  const topSafe = Math.max(34, height * 0.12);
-  const bottomSafe = Math.max(30, height * 0.11);
+  const topSafe = Math.max(42, height * 0.145);
+  const bottomSafe = Math.max(36, height * 0.13);
   const safeH = Math.max(120, height - topSafe - bottomSafe);
   const size = rows === 1
-    ? Math.min(90, safeH * 0.56, width * 0.195)
-    : Math.min(54, safeH * 0.33, width * 0.165);
+    ? Math.min(86, safeH * 0.53, width * 0.19)
+    : Math.min(52, safeH * 0.31, width * 0.16);
 
   const positions = nodes.map((node, index) => {
     const row = rows === 1 ? 0 : index < cols ? 0 : 1;
@@ -672,7 +672,7 @@ function paintFleetWorkbench(context, width, height, elapsed, visual, workstatio
     context.lineWidth = 1.4;
     context.strokeRect(Math.round(x - size * 0.48), Math.round(y - size * 0.46), Math.round(size * 0.96), Math.round(size * 0.9));
 
-    const nameSize = Math.max(8, Math.round(size * 0.115));
+    const nameSize = Math.max(10, Math.round(size * 0.125));
     context.globalAlpha = 0.96;
     context.fillStyle = palette.text;
     context.font = `700 ${nameSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
@@ -681,7 +681,7 @@ function paintFleetWorkbench(context, width, height, elapsed, visual, workstatio
     context.fillText(String(node.name || "Node"), x, y + size * 0.54);
 
     context.fillStyle = tone;
-    context.font = `700 ${Math.max(8, nameSize - 1)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    context.font = `700 ${Math.max(9.5, nameSize - 0.5)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     context.fillText(node.tps > 0 ? `${compactNum(node.tps)} TPS` : (node.status?.toUpperCase() || "IDLE"), x, y + size * 0.54 + nameSize + 3);
     context.restore();
   }
