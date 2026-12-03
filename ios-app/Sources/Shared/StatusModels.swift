@@ -14,6 +14,7 @@ struct AmbientStatus: Codable, Hashable, Sendable {
     let network: NetworkStatus
     let codex: CodexStatus
     var fleet: FleetStatus? = nil
+    var daily: DailyTelemetry? = nil
     let machines: [MachineStatus]
 
     var generatedDate: Date? {
@@ -30,10 +31,21 @@ struct AmbientStatus: Codable, Hashable, Sendable {
         )
     }
 
+    var waitingMachine: MachineStatus? {
+        machines.first { $0.isAwaitingInput }
+    }
+
+    var harnessSummary: String? {
+        HarnessShortCode.summary(from: fleet?.harnesses ?? codex.harnesses)
+    }
+
     func focusedMachine(preferredID: String?) -> MachineStatus? {
         if let preferredID,
            let preferred = machines.first(where: { $0.machineId == preferredID }) {
             return preferred
+        }
+        if let waiting = waitingMachine {
+            return waiting
         }
         return machines.sorted {
             if $0.status == "live", $1.status != "live" { return true }
@@ -90,6 +102,68 @@ struct AmbientStatus: Codable, Hashable, Sendable {
             ),
             machines: []
         )
+    }
+}
+
+struct DailyTelemetry: Codable, Hashable, Sendable {
+    var date: String? = nil
+    var totalTokens: Double? = nil
+    var peakOneMinuteTps: Double? = nil
+    var peakAt: String? = nil
+    var cacheSavingsPercent: Double? = nil
+    var currentStreakSeconds: Double? = nil
+    var longestStreakSeconds: Double? = nil
+    var activeSeconds: Double? = nil
+    var hourlyTokens: [Double]? = nil
+}
+
+struct HarnessMetrics: Codable, Hashable, Sendable {
+    var tps: Double? = nil
+    var requests: Double? = nil
+    var activeSessions: Double? = nil
+}
+
+enum HarnessShortCode {
+    static func short(for key: String) -> String {
+        switch key.lowercased() {
+        case "codex": "CDX"
+        case "antigravity": "AGY"
+        case "claude": "CLD"
+        case "gemini": "GEM"
+        case "cromma_bees": "BEE"
+        case "opencode": "OPC"
+        case "cursor": "CSR"
+        case "other": "OTH"
+        default: String(key.prefix(3)).uppercased()
+        }
+    }
+
+    static func summary(from harnesses: [String: HarnessMetrics]?, limit: Int = 3) -> String? {
+        guard let harnesses, !harnesses.isEmpty else { return nil }
+        let active = harnesses
+            .filter { (_, metrics) in
+                (metrics.tps ?? 0) > 0 || (metrics.activeSessions ?? 0) > 0
+            }
+            .sorted { lhs, rhs in
+                let lt = lhs.value.tps ?? 0
+                let rt = rhs.value.tps ?? 0
+                if lt != rt { return lt > rt }
+                let ls = lhs.value.activeSessions ?? 0
+                let rs = rhs.value.activeSessions ?? 0
+                if ls != rs { return ls > rs }
+                return lhs.key < rhs.key
+            }
+            .prefix(max(1, limit))
+            .map { key, metrics in
+                let code = short(for: key)
+                let tps = metrics.tps ?? 0
+                let sessions = Int((metrics.activeSessions ?? 0).rounded())
+                if tps <= 0, sessions > 0 {
+                    return "\(code) ×\(sessions)"
+                }
+                return code
+            }
+        return active.isEmpty ? nil : active.joined(separator: " · ")
     }
 }
 
@@ -162,6 +236,7 @@ struct CodexStatus: Codable, Hashable, Sendable {
     let machineCount: Double
     let liveMachineCount: Double
     let staleMachineCount: Double
+    var harnesses: [String: HarnessMetrics]? = nil
 }
 
 struct FleetStatus: Codable, Hashable, Sendable {
@@ -180,6 +255,7 @@ struct FleetStatus: Codable, Hashable, Sendable {
     let workingMachineCount: Double?
     let tpsHistory: [MachineTPSHistoryPoint]?
     let loadVisualState: LoadVisualState?
+    var harnesses: [String: HarnessMetrics]? = nil
 }
 
 struct MachineStatus: Codable, Hashable, Sendable, Identifiable {
@@ -202,9 +278,12 @@ struct MachineStatus: Codable, Hashable, Sendable, Identifiable {
     let cachePercent: Double
     let loadVisualState: LoadVisualState
     var oplFleet: OPLFleetAgentStatus? = nil
+    var harnesses: [String: HarnessMetrics]? = nil
 
     var id: String { machineId }
     var generatedDate: Date? { AmbientISO8601.date(from: generatedAt) }
+    var isAwaitingInput: Bool { status == "live" && pet?.state == "waiting" }
+    var harnessSummary: String? { HarnessShortCode.summary(from: harnesses) }
 }
 
 struct OPLFleetAgentStatus: Codable, Hashable, Sendable {

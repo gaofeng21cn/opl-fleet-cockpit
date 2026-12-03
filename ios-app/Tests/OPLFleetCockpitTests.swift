@@ -788,4 +788,36 @@ final class OPLFleetCockpitTests: XCTestCase {
         store.displayScope = .fleet
         XCTAssertEqual(store.displayScope, .host)
     }
+
+    func testMultiHarnessSummaryAndWaitingFocusPriority() throws {
+        let demo = DemoFixtures.status(now: Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(demo.harnessSummary, "CDX · AGY · CLD")
+        let studio = try XCTUnwrap(demo.machines.first(where: { $0.machineId == "studio" }))
+        XCTAssertEqual(studio.harnessSummary, "AGY · CDX · BEE ×2")
+
+        let encoded = try JSONEncoder().encode(demo)
+        var object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+        )
+        var machines = try XCTUnwrap(object["machines"] as? [[String: Any]])
+        machines[2]["pet"] = [
+            "id": "ledger-owl",
+            "displayName": "Ledger Owl",
+            "spriteVersionNumber": 2,
+            "state": "waiting",
+        ]
+        object["machines"] = machines
+
+        let decoded = try JSONDecoder().decode(
+            AmbientStatus.self,
+            from: JSONSerialization.data(withJSONObject: object)
+        )
+        XCTAssertEqual(decoded.waitingMachine?.machineId, "notebook")
+        XCTAssertEqual(decoded.focusedMachine(preferredID: nil)?.machineId, "notebook")
+
+        let waitingMachine = try XCTUnwrap(decoded.waitingMachine)
+        let content = LoadActivityAttributes.ContentState(machine: waitingMachine)
+        XCTAssertEqual(content.isWaitingInput, true)
+        XCTAssertEqual(content.harnessSummary, "GEM")
+    }
 }

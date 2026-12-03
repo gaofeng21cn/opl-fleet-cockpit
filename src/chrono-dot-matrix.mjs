@@ -98,6 +98,24 @@ export const DOT_FONT_5X7 = Object.freeze({
     "1",
     "0",
   ],
+  "Z": [
+    "11111",
+    "00001",
+    "00010",
+    "00100",
+    "01000",
+    "10000",
+    "11111",
+  ],
+  "!": [
+    "00100",
+    "00100",
+    "00100",
+    "00100",
+    "00100",
+    "00000",
+    "00100",
+  ],
 });
 
 /**
@@ -122,10 +140,30 @@ export function buildHourlyStripBuckets(hourlyTokens, currentHour = -1) {
 }
 
 /**
+ * Formats an ISO timestamp into `HH:MM` in the configured timezone for Peak TPS badges.
+ */
+export function formatPeakClock(iso, timeZone = "Asia/Shanghai") {
+  if (!iso || typeof iso !== "string") return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.valueOf())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone,
+    }).format(parsed);
+  } catch {
+    return parsed.toISOString().slice(11, 16);
+  }
+}
+
+/**
  * Selects a compact hardware/work semantic bubble for HostPetView (no emoji glyphs).
  */
 export function resolvePetStatusBubble({
   petState = "idle",
+  effectiveAct = null,
   tps = 0,
   cpu = null,
   cachePercent = 0,
@@ -138,19 +176,22 @@ export function resolvePetStatusBubble({
   const safeReason = Math.max(0, Number(reasonPercent) || 0);
   const safeHour = Number.isFinite(Number(localHour)) ? Number(localHour) : 12;
 
-  if (petState === "failed") {
+  if (petState === "failed" || effectiveAct === "failed") {
     return { icon: "alert", label: "FAULT", tone: "danger" };
   }
   if (safeCpu !== null && safeCpu >= 88) {
     return { icon: "flame", label: `HOT ${Math.round(safeCpu)}%`, tone: "danger" };
   }
-  if (petState === "review") {
-    return { icon: "eye", label: "REVIEWING", tone: "accent" };
-  }
-  if (petState === "waiting") {
+  if (petState === "waiting" || effectiveAct === "waiting") {
     return { icon: "clock", label: "AWAITING INPUT", tone: "warn" };
   }
-  if (safeTps >= 2000) {
+  if (petState === "review" || effectiveAct === "review") {
+    return { icon: "eye", label: "REVIEWING", tone: "accent" };
+  }
+  if (effectiveAct === "done") {
+    return { icon: "sparkles", label: "TASK CLEAR", tone: "primary" };
+  }
+  if (effectiveAct === "turbo" || safeTps >= 2000) {
     return { icon: "zap", label: "OVERDRIVE", tone: "primary" };
   }
   if (safeReason >= 22 && safeTps > 10) {
@@ -159,8 +200,15 @@ export function resolvePetStatusBubble({
   if (safeCache >= 75 && safeTps > 10) {
     return { icon: "shield", label: `CACHE ${Math.round(safeCache)}%`, tone: "primary" };
   }
-  if (safeTps > 1) {
+  if (effectiveAct === "work" || safeTps > 1) {
     return { icon: "activity", label: "CRUNCHING", tone: "primary" };
+  }
+  if (effectiveAct === "sleep") {
+    return {
+      icon: "moon",
+      label: safeHour >= 22 || safeHour < 6 ? "NIGHT WATCH" : "DEEP SLEEP",
+      tone: "secondary",
+    };
   }
   if (safeHour >= 22 || safeHour < 6) {
     return { icon: "moon", label: "NIGHT WATCH", tone: "secondary" };

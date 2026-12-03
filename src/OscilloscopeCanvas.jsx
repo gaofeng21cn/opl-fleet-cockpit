@@ -106,7 +106,7 @@ function drawOscilloscope(context, width, height, elapsed, state, paused) {
   const plotRight = width - 6;
   const plotH = Math.max(24, height - padTop - padBottom);
 
-  // Half-pixel aligned hairline grid so horizontal & vertical rulings stay sharp at 2x
+  // Half-pixel aligned hairline grid + center reticle subdivisions
   context.strokeStyle = state.gridColor;
   context.lineWidth = 1;
   context.setLineDash([2, 4]);
@@ -139,7 +139,6 @@ function drawOscilloscope(context, width, height, elapsed, state, paused) {
     return;
   }
 
-  // Keep >=5px horizontal separation between vertices to eliminate blurry overlapping ribbons
   const maxVertices = Math.max(48, Math.min(115, Math.floor(plotRight / 5)));
   const prepare = (raw) => {
     const dense = raw.length > maxVertices;
@@ -153,37 +152,46 @@ function drawOscilloscope(context, width, height, elapsed, state, paused) {
   const oSeries = hasOverlay ? prepare(state.overlayValues) : [];
   const oMax = hasOverlay ? Math.max(10, ...oSeries) * 1.15 : 1;
 
+  const arrivalAge = state.lastArrivalAt ? Date.now() - state.lastArrivalAt : 9999;
+  const arrivalBoost = arrivalAge >= 0 && arrivalAge < 520 ? (1 - arrivalAge / 520) : 0;
+
   if (hasOverlay) {
-    drawCrispSeries(context, oSeries, oMax, plotRight, padTop, plotH, state.overlayColor, 0, 1.6, false);
+    drawCrispSeries(context, oSeries, oMax, plotRight, padTop, plotH, state.overlayColor, 0.04, 1.65, true, arrivalBoost);
+    drawBurstTicks(context, oSeries, plotRight, padTop, state.overlayColor);
     const lastY = seriesY(oSeries.at(-1), oMax, padTop, plotH);
-    drawLiveNode(context, plotRight, lastY, state.overlayColor, elapsed, paused, 2.6);
+    drawLiveNode(context, plotRight, lastY, state.overlayColor, elapsed, paused, 2.6 + arrivalBoost * 0.8);
   }
 
   if (sSeries.length > 1) {
-    drawCrispSeries(context, sSeries, primaryMax, plotRight, padTop, plotH, state.secondaryColor, 0.07, 1.7, true);
+    drawCrispSeries(context, sSeries, primaryMax, plotRight, padTop, plotH, state.secondaryColor, 0.07, 1.7, true, arrivalBoost * 0.5);
     const lastY = seriesY(sSeries.at(-1), primaryMax, padTop, plotH);
     drawLiveNode(context, plotRight, lastY, state.secondaryColor, elapsed + 450, paused, 2.8);
   }
 
   if (pSeries.length > 1) {
-    drawCrispSeries(context, pSeries, primaryMax, plotRight, padTop, plotH, state.primaryColor, 0.14, 2.0, true);
+    drawCrispSeries(context, pSeries, primaryMax, plotRight, padTop, plotH, state.primaryColor, 0.14, 2.05, true, arrivalBoost);
+    if (!hasOverlay) drawBurstTicks(context, pSeries, plotRight, padTop, state.primaryColor);
     const lastY = seriesY(pSeries.at(-1), primaryMax, padTop, plotH);
-    drawLiveNode(context, plotRight, lastY, state.primaryColor, elapsed, paused, 3.2);
+    drawLiveNode(context, plotRight, lastY, state.primaryColor, elapsed, paused, 3.2 + arrivalBoost);
   }
 
-  // Subtle radar sweep strictly inside plot window
+  // Phosphor persistence sweep beam strictly inside plot window
   if (!paused) {
-    const scanPhase = (elapsed % 3800) / 3800;
+    const scanPhase = (elapsed % 3400) / 3400;
     const scanX = plotRight * scanPhase;
-    const grad = context.createLinearGradient(scanX - 28, 0, scanX, 0);
+    const sweepW = Math.min(54, plotRight * 0.16);
+    const grad = context.createLinearGradient(scanX - sweepW, 0, scanX, 0);
     grad.addColorStop(0, "rgba(255,255,255,0)");
-    grad.addColorStop(1, hexAlpha(state.primaryColor, 0.032));
+    grad.addColorStop(0.82, hexAlpha(state.primaryColor, 0.038));
+    grad.addColorStop(1, hexAlpha(state.primaryColor, 0.095));
     context.fillStyle = grad;
-    context.fillRect(Math.max(0, scanX - 28), padTop, 28, plotH);
+    context.fillRect(Math.max(0, scanX - sweepW), padTop, sweepW, plotH);
+
+    context.fillStyle = hexAlpha(state.primaryColor, 0.22);
+    context.fillRect(Math.round(scanX), padTop, 1, plotH);
   }
 
-  const arrivalAge = state.lastArrivalAt ? Date.now() - state.lastArrivalAt : 9999;
-  const cursorAlpha = arrivalAge < 700 ? 0.54 - (arrivalAge / 700) * 0.32 : 0.24;
+  const cursorAlpha = arrivalBoost > 0 ? 0.26 + arrivalBoost * 0.42 : 0.24;
   context.strokeStyle = hexAlpha("#ffffff", cursorAlpha);
   context.lineWidth = 1;
   context.setLineDash([2, 4]);
@@ -194,19 +202,17 @@ function drawOscilloscope(context, width, height, elapsed, state, paused) {
   context.stroke();
   context.setLineDash([]);
 
-  // Clear top-right dual-scale peak header above padTop
   const scaleText = hasPrimary && hasOverlay
     ? `PEAK ${Math.ceil(primaryMax)} ${state.unit} · ${compactScale(oMax)} TPS`
     : hasPrimary
       ? `PEAK ${Math.ceil(primaryMax)} ${state.unit}`
       : `PEAK ${compactScale(oMax)} TPS`;
-  context.fillStyle = hexAlpha(state.textColor, 0.86);
+  context.fillStyle = hexAlpha(state.textColor, 0.88);
   context.font = "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
   context.textAlign = "right";
   context.textBaseline = "top";
   context.fillText(scaleText, width - 8, 5);
 
-  // Readable bottom time ticks strictly below plot area
   context.fillStyle = state.mutedColor;
   context.globalAlpha = 0.9;
   context.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -221,7 +227,24 @@ function drawOscilloscope(context, width, height, elapsed, state, paused) {
   context.restore();
 }
 
-function drawCrispSeries(context, values, max, width, padTop, plotH, color, fillAlpha, lineWidth, fill) {
+function drawBurstTicks(context, series, plotRight, padTop, color) {
+  if (series.length < 6) return;
+  const mean = series.reduce((sum, v) => sum + (Number(v) || 0), 0) / series.length;
+  const threshold = Math.max(12, mean * 1.85);
+  context.save();
+  context.fillStyle = color;
+  context.globalAlpha = 0.68;
+  for (let i = 2; i < series.length - 1; i += 1) {
+    const val = Number(series[i]) || 0;
+    if (val >= threshold && val >= (Number(series[i - 1]) || 0) && val >= (Number(series[i + 1]) || 0)) {
+      const x = Math.round((i / (series.length - 1)) * plotRight);
+      context.fillRect(x - 1, padTop - 4, 2, 4);
+    }
+  }
+  context.restore();
+}
+
+function drawCrispSeries(context, values, max, width, padTop, plotH, color, fillAlpha, lineWidth, fill, arrivalBoost = 0) {
   if (values.length < 2) return;
   const coords = values.map((value, index) => ({
     x: (index / (values.length - 1)) * width,
@@ -231,7 +254,7 @@ function drawCrispSeries(context, values, max, width, padTop, plotH, color, fill
   context.save();
   if (fill && fillAlpha > 0) {
     const grad = context.createLinearGradient(0, padTop, 0, padTop + plotH);
-    grad.addColorStop(0, hexAlpha(color, fillAlpha));
+    grad.addColorStop(0, hexAlpha(color, fillAlpha + arrivalBoost * 0.05));
     grad.addColorStop(1, "rgba(0,0,0,0)");
     context.fillStyle = grad;
     context.beginPath();
@@ -242,9 +265,9 @@ function drawCrispSeries(context, values, max, width, padTop, plotH, color, fill
     context.fill();
   }
 
-  // Tight subtle halo + crisp sharp core waveform
-  context.strokeStyle = hexAlpha(color, 0.11);
-  context.lineWidth = lineWidth + 1.4;
+  // Phosphor outer bloom + sharp core trace
+  context.strokeStyle = hexAlpha(color, 0.14 + arrivalBoost * 0.12);
+  context.lineWidth = lineWidth + 2.1;
   context.lineCap = "round";
   context.lineJoin = "round";
   context.beginPath();

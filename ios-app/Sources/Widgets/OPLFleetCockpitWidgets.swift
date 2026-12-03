@@ -94,6 +94,9 @@ private struct AmbientLoadWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: AmbientLoadEntry
 
+    private var waiting: Bool { entry.machine.isAwaitingInput }
+    private var badgeState: String { waiting ? "waiting" : entry.machine.loadVisualState.state }
+
     var body: some View {
         switch family {
         case .accessoryRectangular:
@@ -118,7 +121,7 @@ private struct AmbientLoadWidgetView: View {
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 2)
-                LoadStateBadge(state: entry.machine.loadVisualState.state, compact: true)
+                LoadStateBadge(state: badgeState, overrideLabel: waiting ? "WAIT" : nil, compact: true)
             }
             HStack(spacing: 5) {
                 Text(entry.machine.machineName)
@@ -148,7 +151,7 @@ private struct AmbientLoadWidgetView: View {
     private var small: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
-                LoadPulse(state: entry.machine.loadVisualState.state, phase: entry.date)
+                LoadPulse(state: badgeState, phase: entry.date)
                 Text(entry.machine.machineName)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -156,7 +159,7 @@ private struct AmbientLoadWidgetView: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 3)
                 Circle()
-                    .fill(AmbientTheme.statusColor(entry.machine.status))
+                    .fill(AmbientTheme.statusColor(waiting ? "waiting" : entry.machine.status))
                     .frame(width: 7, height: 7)
             }
 
@@ -177,12 +180,12 @@ private struct AmbientLoadWidgetView: View {
                 .frame(maxHeight: .infinity)
 
             HStack(alignment: .bottom, spacing: 9) {
-                Text(LoadStatePalette.compactLabel(for: entry.machine.loadVisualState.state))
+                Text(waiting ? "WAIT" : LoadStatePalette.compactLabel(for: entry.machine.loadVisualState.state))
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(AmbientTheme.statusColor(entry.machine.loadVisualState.state))
+                    .foregroundStyle(AmbientTheme.statusColor(badgeState))
                     .lineLimit(1)
                     .accessibilityLabel(
-                        LoadStatePalette.label(for: entry.machine.loadVisualState.state)
+                        waiting ? String(localized: "Needs input") : LoadStatePalette.label(for: entry.machine.loadVisualState.state)
                     )
                 Spacer(minLength: 4)
                 CompactMetric(
@@ -202,14 +205,23 @@ private struct AmbientLoadWidgetView: View {
     private var medium: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                LoadPulse(state: entry.machine.loadVisualState.state, phase: entry.date)
+                LoadPulse(state: badgeState, phase: entry.date)
                 Text(entry.machine.machineName)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if let summary = entry.machine.harnessSummary {
+                    Text(summary)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AmbientTheme.blue)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 8)
-                LoadStateBadge(state: entry.machine.loadVisualState.state)
+                LoadStateBadge(
+                    state: badgeState,
+                    overrideLabel: waiting ? String(localized: "Needs input").uppercased() : nil
+                )
             }
 
             HStack(spacing: 16) {
@@ -327,7 +339,7 @@ private struct LoadPulse: View {
     let phase: Date
 
     var body: some View {
-        Image(systemName: "bolt.horizontal.fill")
+        Image(systemName: state == "waiting" ? "exclamationmark.triangle.fill" : "bolt.horizontal.fill")
             .font(.caption.weight(.bold))
             .foregroundStyle(AmbientTheme.statusColor(state))
             .symbolEffect(.pulse.byLayer, value: phase)
@@ -337,6 +349,7 @@ private struct LoadPulse: View {
 
 private struct LoadStateBadge: View {
     let state: String
+    var overrideLabel: String? = nil
     var compact = false
 
     var body: some View {
@@ -344,7 +357,7 @@ private struct LoadStateBadge: View {
             Circle()
                 .fill(AmbientTheme.statusColor(state))
                 .frame(width: compact ? 5 : 7, height: compact ? 5 : 7)
-            Text(compact ? LoadStatePalette.compactLabel(for: state) : LoadStatePalette.label(for: state))
+            Text(overrideLabel ?? (compact ? LoadStatePalette.compactLabel(for: state) : LoadStatePalette.label(for: state)))
                 .lineLimit(1)
         }
         .font((compact ? Font.caption2 : .caption).weight(.bold))
@@ -353,7 +366,7 @@ private struct LoadStateBadge: View {
         .frame(height: compact ? 18 : 24)
         .background(AmbientTheme.statusColor(state).opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: 4))
-        .accessibilityLabel(LoadStatePalette.label(for: state))
+        .accessibilityLabel(overrideLabel ?? LoadStatePalette.label(for: state))
     }
 }
 
@@ -384,7 +397,9 @@ struct AmbientLoadLiveActivity: Widget {
                 .activityBackgroundTint(AmbientTheme.surface)
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let waiting = context.state.isWaitingInput == true
+            let tintState = waiting ? "waiting" : context.state.state
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(context.state.machineName)
@@ -392,7 +407,7 @@ struct AmbientLoadLiveActivity: Widget {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        LoadStateBadge(state: context.state.state, compact: true)
+                        LoadStateBadge(state: tintState, overrideLabel: waiting ? "WAIT" : nil, compact: true)
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -420,6 +435,11 @@ struct AmbientLoadLiveActivity: Widget {
                                 MetricFormat.integer(context.state.activeSessions),
                                 systemImage: "bubble.left.and.bubble.right.fill"
                             )
+                            if let summary = context.state.harnessSummary {
+                                Text(summary)
+                                    .foregroundStyle(AmbientTheme.blue)
+                                    .lineLimit(1)
+                            }
                             Spacer()
                             Text("CPU \(MetricFormat.percent(context.state.cpuPercent))")
                         }
@@ -427,19 +447,20 @@ struct AmbientLoadLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: "waveform.path.ecg")
-                    .foregroundStyle(AmbientTheme.statusColor(context.state.state))
+                Image(systemName: waiting ? "exclamationmark.triangle.fill" : "waveform.path.ecg")
+                    .foregroundStyle(AmbientTheme.statusColor(tintState))
             } compactTrailing: {
-                Text(MetricFormat.tps(context.state.tps))
+                Text(waiting ? "WAIT" : MetricFormat.tps(context.state.tps))
                     .font(.caption2.monospacedDigit())
+                    .foregroundStyle(waiting ? AmbientTheme.amber : .primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
             } minimal: {
                 Circle()
-                    .fill(AmbientTheme.statusColor(context.state.state))
+                    .fill(AmbientTheme.statusColor(tintState))
             }
             .widgetURL(URL(string: "oplfleetcockpit://display/load"))
-            .keylineTint(AmbientTheme.statusColor(context.state.state))
+            .keylineTint(AmbientTheme.statusColor(tintState))
         }
     }
 
@@ -466,6 +487,9 @@ struct AmbientLoadLiveActivity: Widget {
 private struct LiveActivitySurface: View {
     let state: LoadActivityAttributes.ContentState
 
+    private var waiting: Bool { state.isWaitingInput == true }
+    private var tintState: String { waiting ? "waiting" : state.state }
+
     var body: some View {
         ViewThatFits(in: [.horizontal, .vertical]) {
             standBy
@@ -479,7 +503,7 @@ private struct LiveActivitySurface: View {
         HStack(spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    LoadPulse(state: state.state, phase: state.updatedAt)
+                    LoadPulse(state: tintState, phase: state.updatedAt)
                     Text(state.machineName)
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -487,9 +511,9 @@ private struct LiveActivitySurface: View {
                         .truncationMode(.middle)
                 }
 
-                Text(LoadStatePalette.label(for: state.state))
+                Text(waiting ? String(localized: "Needs input").uppercased() : LoadStatePalette.label(for: state.state))
                     .font(.system(size: 42, weight: .bold, design: .rounded))
-                    .foregroundStyle(AmbientTheme.statusColor(state.state))
+                    .foregroundStyle(AmbientTheme.statusColor(tintState))
                     .contentTransition(.interpolate)
                     .lineLimit(1)
                     .minimumScaleFactor(0.66)
@@ -521,7 +545,7 @@ private struct LiveActivitySurface: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 HStack(spacing: 8) {
-                    Text("LIVE CODEX LOAD")
+                    Text(state.harnessSummary.map { "LIVE FLEET · \($0)" } ?? "LIVE CODEX LOAD")
                     Spacer(minLength: 8)
                     Text(state.updatedAt, style: .relative)
                         .contentTransition(.numericText())
@@ -539,14 +563,20 @@ private struct LiveActivitySurface: View {
     private var lockScreen: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
-                LoadPulse(state: state.state, phase: state.updatedAt)
+                LoadPulse(state: tintState, phase: state.updatedAt)
                 Text(state.machineName)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if let summary = state.harnessSummary {
+                    Text(summary)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AmbientTheme.blue)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 5)
-                LoadStateBadge(state: state.state, compact: true)
+                LoadStateBadge(state: tintState, overrideLabel: waiting ? "WAIT" : nil, compact: true)
             }
 
             HStack(alignment: .lastTextBaseline, spacing: 6) {

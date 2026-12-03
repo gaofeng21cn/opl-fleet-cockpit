@@ -15,7 +15,7 @@ enum AmbientTheme {
     static func statusColor(_ status: String) -> Color {
         switch status {
         case "live", "active": green
-        case "stale", "heavy": amber
+        case "stale", "heavy", "waiting": amber
         case "error", "constrained", "failed": red
         case "quiet", "idle": .secondary
         default: muted
@@ -137,5 +137,15 @@ enum MetricFormat {
     static func percent(_ value: Double?) -> String {
         guard let value else { return "N/A" }
         return "\(Int(value.rounded()))%"
+    }
+
+    static func compactTokens(_ value: Double?) -> String {
+        guard let value, value > 0 else { return "—" }
+        return value.formatted(
+            .number
+                .locale(Locale(identifier: "en_US"))
+                .notation(.compactName)
+                .precision(.fractionLength(0...1))
+        )
     }
 }

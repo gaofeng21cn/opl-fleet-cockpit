@@ -11,6 +11,8 @@ struct LoadActivityAttributes: ActivityAttributes {
         let activeSessions: Double
         let cpuPercent: Double?
         let visual: LoadVisualState?
+        var isWaitingInput: Bool? = nil
+        var harnessSummary: String? = nil
         let updatedAt: Date
 
         init(machine: MachineStatus, updatedAt: Date = .now) {
@@ -21,6 +23,8 @@ struct LoadActivityAttributes: ActivityAttributes {
             activeSessions = machine.activeSessions
             cpuPercent = machine.cpuPercent
             visual = machine.loadVisualState
+            isWaitingInput = machine.isAwaitingInput
+            harnessSummary = machine.harnessSummary
             self.updatedAt = updatedAt
         }
     }

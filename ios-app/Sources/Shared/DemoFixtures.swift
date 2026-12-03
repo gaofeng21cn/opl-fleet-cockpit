@@ -23,7 +23,12 @@ enum DemoFixtures {
                     state: "running",
                     stateSince: timestamp(now.addingTimeInterval(-76)),
                     assetUrl: "/pets/ledger-owl/spritesheet.webp"
-                )
+                ),
+                harnesses: [
+                    "antigravity": HarnessMetrics(tps: 32_100, requests: 10, activeSessions: 5),
+                    "codex": HarnessMetrics(tps: 24_740, requests: 8, activeSessions: 4),
+                    "cromma_bees": HarnessMetrics(tps: 0, requests: 0, activeSessions: 2),
+                ]
             ),
             machine(
                 id: "workstation",
@@ -36,7 +41,11 @@ enum DemoFixtures {
                 memory: 54,
                 cache: 81,
                 state: .heavy,
-                now: now
+                now: now,
+                harnesses: [
+                    "codex": HarnessMetrics(tps: 22_400, requests: 9, activeSessions: 4),
+                    "claude": HarnessMetrics(tps: 12_360, requests: 5, activeSessions: 3),
+                ]
             ),
             machine(
                 id: "notebook",
@@ -49,7 +58,10 @@ enum DemoFixtures {
                 memory: nil,
                 cache: 74,
                 state: .active,
-                now: now.addingTimeInterval(-18)
+                now: now.addingTimeInterval(-18),
+                harnesses: [
+                    "gemini": HarnessMetrics(tps: 9_240, requests: 6, activeSessions: 3),
+                ]
             ),
             machine(
                 id: "lab-mini",
@@ -65,6 +77,14 @@ enum DemoFixtures {
                 status: "stale",
                 now: now.addingTimeInterval(-124)
             ),
+        ]
+
+        let aggregateHarnesses: [String: HarnessMetrics] = [
+            "codex": HarnessMetrics(tps: 47_140, requests: 17, activeSessions: 8),
+            "antigravity": HarnessMetrics(tps: 32_100, requests: 10, activeSessions: 5),
+            "claude": HarnessMetrics(tps: 12_360, requests: 5, activeSessions: 3),
+            "gemini": HarnessMetrics(tps: 9_240, requests: 6, activeSessions: 3),
+            "cromma_bees": HarnessMetrics(tps: 0, requests: 0, activeSessions: 2),
         ]
 
         return AmbientStatus(
@@ -115,7 +135,19 @@ enum DemoFixtures {
                 memoryReportedMachineCount: 3,
                 machineCount: 4,
                 liveMachineCount: 3,
-                staleMachineCount: 1
+                staleMachineCount: 1,
+                harnesses: aggregateHarnesses
+            ),
+            daily: DailyTelemetry(
+                date: "2026-08-03",
+                totalTokens: 18_420_000,
+                peakOneMinuteTps: 112_400,
+                peakAt: timestamp(now.addingTimeInterval(-1_800)),
+                cacheSavingsPercent: 83,
+                currentStreakSeconds: 5_400,
+                longestStreakSeconds: 9_600,
+                activeSeconds: 14_400,
+                hourlyTokens: nil
             ),
             machines: machines
         )
@@ -170,7 +202,8 @@ enum DemoFixtures {
         state: DemoLoadState,
         status: String = "live",
         now: Date,
-        pet: PetStatus? = nil
+        pet: PetStatus? = nil,
+        harnesses: [String: HarnessMetrics]? = nil
     ) -> MachineStatus {
         MachineStatus(
             machineId: id,
@@ -204,7 +237,8 @@ enum DemoFixtures {
             status: status,
             ageSeconds: status == "stale" ? 124 : 0,
             cachePercent: cache,
-            loadVisualState: state.visual
+            loadVisualState: state.visual,
+            harnesses: harnesses
         )
     }
 
