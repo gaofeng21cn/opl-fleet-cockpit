@@ -1,20 +1,16 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   AudioLines,
   Bird,
-  Bot,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock3,
-  Cpu,
-  Expand,
   Eye,
   Flame,
   Gauge,
-  Globe2,
   Laptop,
   Maximize2,
   Monitor,
@@ -41,11 +37,11 @@ import {
 import {
   DOT_FONT_5X7,
   buildHourlyStripBuckets,
+  formatPeakClock,
   resolvePetStatusBubble,
 } from "./chrono-dot-matrix.mjs";
 import {
   petAnimationForState,
-  petFramePosition,
   petSpriteGrid,
   petSpriteKey,
   resolvePetSpriteUrl,
@@ -53,7 +49,15 @@ import {
   selectedMachineIdForFollowMode,
   shouldReducePetMotion,
 } from "./pet-display.mjs";
-import { buildNaturalPetTimeline, sampleNaturalPetMotion } from "./pet-motion.mjs";
+import {
+  buildNaturalPetTimeline,
+  computeSafePatrolRadius,
+  effectiveHostSessions,
+  effectiveHostTps,
+  normalizePetTimelineState,
+  resolveEffectivePetAct,
+  sampleNaturalPetMotion,
+} from "./pet-motion.mjs";
 import { fetchWithTimeout } from "./http.mjs";
 import {
   connectionAfterFailure,
@@ -63,9 +67,6 @@ import {
 } from "./status-connection.mjs";
 import {
   appendHistorySample,
-  historyCoverageMinutes,
-  historyValuesInWindow,
-  LOAD_TREND_WINDOW_MS,
   mergeHistorySamples,
 } from "./status-history.mjs";
 import {
@@ -86,6 +87,7 @@ import {
   buildTickerEntry,
   burnInShiftOffset,
   decideDirectorView,
+  findAttentionMachine,
   normalizeRequestedView,
   recommendedKioskBrightness,
   VIEW_LABELS,
@@ -108,9 +110,14 @@ const CONNECTION_STALE_GRACE_MS = 5_000;
 const DISPLAY_CONNECTION = displayConnectionConfiguration();
 const PET_STATE_LABELS = {
   idle: "IDLE",
-  failed: "OFFLINE",
-  waiting: "WAITING",
+  chill: "CHILL",
+  sleep: "SLEEPING",
+  work: "WORKING",
   running: "WORKING",
+  turbo: "TURBO",
+  done: "DONE",
+  failed: "OFFLINE",
+  waiting: "NEEDS INPUT",
   review: "REVIEWING",
 };
 const EMPTY_STATUS = {
@@ -371,7 +378,6 @@ function useStatus(statusEndpoint = "/api/v1/status") {
 
     if (supportsSse) {
       connectSse();
-      // Also run an immediate fetch if SSE takes >450ms to open
       schedulePoll(450);
     } else {
       schedulePoll(10);
@@ -425,12 +431,14 @@ function Dashboard({ statusState, displayConnection }) {
     if (saved === "0") return false;
     return isKioskUa;
   });
+  const [showcaseCycle, setShowcaseCycle] = useState(() => localStorage.getItem("cockpit-showcase-cycle") === "1");
   const [motionPaused, setMotionPaused] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [capsuleOpen, setCapsuleOpen] = useState(false);
   const [toastText, setToastText] = useState("");
   const [hudOpen, setHudOpen] = useState(false);
   const [uiRevision, setUiRevision] = useState(null);
+  const [actTick, setActTick] = useState(0);
 
   const hudDialogRef = useRef(null);
   const viewRef = useRef(view);
@@ -442,8 +450,12 @@ function Dashboard({ statusState, displayConnection }) {
   const cornerTapRef = useRef([]);
   const lastManualNavMs = useRef(Date.now());
   const idleSinceMs = useRef(null);
+  const workSinceMs = useRef(null);
   const audioRef = useRef(null);
   const lastAudioPulseAt = useRef(0);
+  const prevWaitingIdRef = useRef(null);
+  const prevPeakTpsRef = useRef(0);
+  const petTrackersRef = useRef(new Map());
 
   const selectedMachine = selectDisplayMachine(status.machines, selectedMachineId, machineFollowMode);
   const scopedNetwork = networkForDisplay(status, displayScope, selectedMachine);
@@ -453,14 +465,56 @@ function Dashboard({ statusState, displayConnection }) {
   const prefersReducedMotion = usePrefersReducedMotion();
   const reduceMotion = motionPaused || shouldReduceKioskMotion(navigator.userAgent, prefersReducedMotion);
 
+  const attention = useMemo(() => findAttentionMachine(status.machines), [status.machines]);
+  const waitingMachine = attention?.kind === "waiting" ? attention.machine : null;
+  const hasWaiting = Boolean(waitingMachine);
+  const wanBusy = (Number(status.network?.downloadMbps) || 0) + (Number(status.network?.uploadMbps) || 0) >= 30;
   const hasLiveWork = Number(fleet.oneMinuteTps || 0) > 0.05 || Number(fleet.activeSessions || 0) > 0;
   const prevHasWorkRef = useRef(hasLiveWork);
   const hasConstrained = status.machines.some((m) => m.status === "live" && m.cpuPercent !== null && m.cpuPercent >= 88);
 
+  // Schmitt-trigger Pet 5-act state resolution across all machines
+  const petActs = useMemo(() => {
+    const nowMs = Date.now();
+    const localHour = currentHourInZone(status.site?.timeZone);
+    const map = new Map();
+    const seen = new Set();
+    let anyJustCompleted = false;
+    for (const machine of status.machines) {
+      seen.add(machine.machineId);
+      const prev = petTrackersRef.current.get(machine.machineId) || null;
+      const resolved = resolveEffectivePetAct(machine, prev, { nowMs, localHour });
+      petTrackersRef.current.set(machine.machineId, resolved.tracker);
+      map.set(machine.machineId, resolved);
+      if (resolved.justCompleted) anyJustCompleted = true;
+    }
+    for (const key of petTrackersRef.current.keys()) {
+      if (!seen.has(key)) petTrackersRef.current.delete(key);
+    }
+    if (anyJustCompleted && audioEnabled && !isKioskUa) {
+      audioRef.current?.triggerDoneChord();
+    }
+    return map;
+  }, [actTick, audioEnabled, isKioskUa, status.machines, status.site?.timeZone]);
+
+  // Ensure short `done` celebration transitions cleanly back to `chill` even if no SSE packet arrives
+  useEffect(() => {
+    let earliestExpiry = Number.POSITIVE_INFINITY;
+    const nowMs = Date.now();
+    for (const resolved of petActs.values()) {
+      const until = Number(resolved.tracker?.doneUntilMs) || 0;
+      if (until > nowMs && until < earliestExpiry) earliestExpiry = until;
+    }
+    if (!Number.isFinite(earliestExpiry)) return undefined;
+    const delay = Math.max(80, earliestExpiry - nowMs + 40);
+    const timer = setTimeout(() => setActTick((n) => n + 1), delay);
+    return () => clearTimeout(timer);
+  }, [petActs]);
+
   const showToast = useCallback((message) => {
     setToastText(message);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastText(""), 1300);
+    toastTimer.current = setTimeout(() => setToastText(""), 1400);
   }, []);
 
   const revealCapsule = useCallback(() => {
@@ -516,6 +570,10 @@ function Dashboard({ statusState, displayConnection }) {
   }, [autoDirector]);
 
   useEffect(() => {
+    localStorage.setItem("cockpit-showcase-cycle", showcaseCycle ? "1" : "0");
+  }, [showcaseCycle]);
+
+  useEffect(() => {
     window.AmbientOpsNative?.statusChanged?.(connection);
   }, [connection]);
 
@@ -542,14 +600,16 @@ function Dashboard({ statusState, displayConnection }) {
     localStorage.setItem("ambient-ops-display-scope", displayScope);
   }, [displayScope]);
 
-  // Auto-Director idle/work scene choreography + Kiosk circadian brightness
+  // Auto-Director 2.0: immediate WAITING preemption, idle/work choreography, showcase rotation & circadian brightness
   useEffect(() => {
     const risingWork = !prevHasWorkRef.current && hasLiveWork;
     prevHasWorkRef.current = hasLiveWork;
     if (hasLiveWork) {
       idleSinceMs.current = null;
-    } else if (idleSinceMs.current === null) {
-      idleSinceMs.current = Date.now();
+      if (workSinceMs.current === null) workSinceMs.current = Date.now();
+    } else {
+      workSinceMs.current = null;
+      if (idleSinceMs.current === null) idleSinceMs.current = Date.now();
     }
 
     const evaluate = (allowChronoWake = false) => {
@@ -558,13 +618,25 @@ function Dashboard({ statusState, displayConnection }) {
         currentView: view,
         enabled: autoDirector && !hudOpen,
         hasWork: view === "chrono" ? allowChronoWake : hasLiveWork,
+        hasWaiting,
+        showcaseCycle,
+        wanBusy,
+        workSinceMs: workSinceMs.current,
         idleSinceMs: idleSinceMs.current,
         nowMs,
         lastManualNavMs: lastManualNavMs.current,
       });
+
       if (targetView !== view) {
+        if (hasWaiting && targetView === "pet" && waitingMachine) {
+          setSelectedMachineId(waitingMachine.machineId);
+          setMachineFollowMode("fixed");
+          setDisplayScope("host");
+          showToast(`WAIT · ${waitingMachine.machineName}`);
+        } else {
+          showToast(targetView === "chrono" ? "AUTO · STANDBY" : `AUTO · ${VIEW_LABELS[targetView]?.toUpperCase() || "WORK"}`);
+        }
         setView(targetView);
-        showToast(targetView === "chrono" ? "AUTO · STANDBY" : "AUTO · WORK ACTIVE");
       }
 
       if (isKioskUa && autoDirector) {
@@ -572,6 +644,7 @@ function Dashboard({ statusState, displayConnection }) {
         const brightness = recommendedKioskBrightness({
           hour,
           hasWork: hasLiveWork,
+          hasWaiting,
           constrained: hasConstrained,
         });
         window.AmbientOpsNative?.setScreenBrightness?.(brightness);
@@ -579,11 +652,24 @@ function Dashboard({ statusState, displayConnection }) {
     };
 
     evaluate(risingWork);
-    const timer = setInterval(() => evaluate(false), 15_000);
+    const timer = setInterval(() => evaluate(false), 12_000);
     return () => clearInterval(timer);
-  }, [autoDirector, hasConstrained, hasLiveWork, hudOpen, isKioskUa, showToast, status.site?.timeZone, view]);
+  }, [
+    autoDirector,
+    hasConstrained,
+    hasLiveWork,
+    hasWaiting,
+    hudOpen,
+    isKioskUa,
+    showcaseCycle,
+    showToast,
+    status.site?.timeZone,
+    view,
+    waitingMachine,
+    wanBusy,
+  ]);
 
-  // Optional WebAudio pulse on data arrival (desktop opt-in only)
+  // Optional WebAudio telemetry synthesis (desktop opt-in only)
   useEffect(() => {
     if (!audioRef.current) audioRef.current = new GeekAudioEngine();
     audioRef.current.setEnabled(audioEnabled && !isKioskUa);
@@ -593,6 +679,24 @@ function Dashboard({ statusState, displayConnection }) {
   }, [audioEnabled, isKioskUa]);
 
   useEffect(() => () => audioRef.current?.close(), []);
+
+  useEffect(() => {
+    const nextWaitingId = waitingMachine?.machineId || null;
+    const prevWaitingId = prevWaitingIdRef.current;
+    prevWaitingIdRef.current = nextWaitingId;
+    if (nextWaitingId && nextWaitingId !== prevWaitingId && audioEnabled && !isKioskUa) {
+      audioRef.current?.triggerWaitingChime();
+    }
+  }, [audioEnabled, isKioskUa, waitingMachine]);
+
+  useEffect(() => {
+    const nextPeak = Number(status.daily?.peakOneMinuteTps) || 0;
+    const prevPeak = prevPeakTpsRef.current;
+    prevPeakTpsRef.current = nextPeak;
+    if (prevPeak > 0 && nextPeak > prevPeak * 1.01 && audioEnabled && !isKioskUa) {
+      audioRef.current?.triggerPeakChime();
+    }
+  }, [audioEnabled, isKioskUa, status.daily?.peakOneMinuteTps]);
 
   useEffect(() => {
     if (!audioEnabled || isKioskUa || !lastArrivalAt || lastArrivalAt === lastAudioPulseAt.current) return;
@@ -682,7 +786,6 @@ function Dashboard({ statusState, displayConnection }) {
       return;
     }
     if (dt < 320 && Math.hypot(dx, dy) < 12) {
-      // Triple-tap top-left opens diagnostics HUD
       if (event.clientX < 96 && event.clientY < 76) {
         const now = Date.now();
         const recent = cornerTapRef.current.filter((t) => now - t < 900);
@@ -705,13 +808,25 @@ function Dashboard({ statusState, displayConnection }) {
     navigateView("machines", true);
   };
   const drillToHost = useCallback((machineId, targetView = null) => {
-    const targetName = status.machines.find((m) => m.machineId === machineId)?.machineName || "HOST";
+    const targetMachine = status.machines.find((m) => m.machineId === machineId);
+    const targetName = targetMachine?.machineName || "HOST";
     setSelectedMachineId(machineId);
     setMachineFollowMode("fixed");
     setDisplayScope("host");
     if (targetView) navigateView(targetView, true);
+    else if (targetMachine?.pet?.state === "waiting") navigateView("pet", true);
     showToast(`HOST · ${targetName}`);
   }, [navigateView, showToast, status.machines]);
+
+  const focusWaitingMachine = useCallback(() => {
+    if (!waitingMachine) return;
+    setSelectedMachineId(waitingMachine.machineId);
+    setMachineFollowMode("fixed");
+    setDisplayScope("host");
+    navigateView("pet", true);
+    showToast(`WAIT · ${waitingMachine.machineName}`);
+  }, [navigateView, showToast, waitingMachine]);
+
   const backToFleet = useCallback(() => {
     setDisplayScope("fleet");
     showToast("SCOPE · FLEET");
@@ -740,7 +855,7 @@ function Dashboard({ statusState, displayConnection }) {
 
   return (
     <div
-      className={`app-shell ${immersive ? "is-immersive" : "is-framed"} ${capsuleOpen ? "has-capsule-open" : ""} ${isAlert ? "has-edge-alert" : ""} state-tone-${activeState.id}`}
+      className={`app-shell ${immersive ? "is-immersive" : "is-framed"} ${capsuleOpen ? "has-capsule-open" : ""} ${isAlert ? "has-edge-alert" : ""} ${hasWaiting ? "has-waiting-alert" : ""} state-tone-${activeState.id}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -753,6 +868,8 @@ function Dashboard({ statusState, displayConnection }) {
           view={view}
           displayScope={displayScope}
           onDisplayScope={setDisplayScope}
+          waitingMachine={waitingMachine}
+          onFocusWaiting={focusWaitingMachine}
           onReveal={revealCapsule}
           onOpenHud={() => setHudOpen(true)}
         />
@@ -763,6 +880,8 @@ function Dashboard({ statusState, displayConnection }) {
           transport={transport}
           displayScope={displayScope}
           onDisplayScope={setDisplayScope}
+          waitingMachine={waitingMachine}
+          onFocusWaiting={focusWaitingMachine}
           theme={theme}
           onCycleTheme={cycleTheme}
           immersive={immersive}
@@ -832,6 +951,7 @@ function Dashboard({ statusState, displayConnection }) {
             machines={status.machines}
             selected={selectedMachine}
             fleet={fleet}
+            petActs={petActs}
             displayScope={displayScope}
             followMode={machineFollowMode}
             onFollowMode={changeMachineFollowMode}
@@ -913,6 +1033,8 @@ function Dashboard({ statusState, displayConnection }) {
         onImmersive={setImmersive}
         autoDirector={autoDirector}
         onAutoDirector={setAutoDirector}
+        showcaseCycle={showcaseCycle}
+        onShowcaseCycle={setShowcaseCycle}
         motionPaused={motionPaused}
         onMotionPaused={setMotionPaused}
         isKioskUa={isKioskUa}
@@ -930,7 +1052,18 @@ function initialView(displayConnection = DISPLAY_CONNECTION) {
   return normalizeRequestedView(route, "vibe");
 }
 
-function ImmersiveBar({ status, connection, transport, view, displayScope, onDisplayScope, onReveal, onOpenHud }) {
+function ImmersiveBar({
+  status,
+  connection,
+  transport,
+  view,
+  displayScope,
+  onDisplayScope,
+  waitingMachine,
+  onFocusWaiting,
+  onReveal,
+  onOpenHud,
+}) {
   const now = useClock(1000);
   const displayStatus = connection === "live" ? status.overallStatus : "stale";
   return (
@@ -949,6 +1082,17 @@ function ImmersiveBar({ status, connection, transport, view, displayScope, onDis
           >
             {displayScope.toUpperCase()}
           </button>
+          {waitingMachine ? (
+            <button
+              type="button"
+              className="immersive-wait-pill"
+              onClick={onFocusWaiting}
+              title={`${waitingMachine.machineName} awaits input`}
+            >
+              <AlertTriangle size={10} />
+              <span>WAIT · {compactHostLabel(waitingMachine.machineName, 10)}</span>
+            </button>
+          ) : null}
           {status.demo ? <span className="immersive-demo-tag">DEMO</span> : null}
         </div>
         <div className="immersive-corner">
@@ -973,6 +1117,8 @@ function Header({
   transport,
   displayScope,
   onDisplayScope,
+  waitingMachine,
+  onFocusWaiting,
   theme,
   onCycleTheme,
   immersive,
@@ -989,6 +1135,17 @@ function Header({
         <span className="header-site-name">{status.site?.name || FLEET_COCKPIT_NAME}</span>
       </div>
       <div className="header-status">
+        {waitingMachine ? (
+          <button
+            type="button"
+            className="header-wait-pill"
+            onClick={onFocusWaiting}
+            title={`${waitingMachine.machineName} awaits input`}
+          >
+            <AlertTriangle size={12} />
+            <span>WAIT · {compactHostLabel(waitingMachine.machineName, 14)}</span>
+          </button>
+        ) : null}
         {status.demo ? <span className="mode-label">DEMO</span> : null}
         <span className={`transport-badge ${transport}`}>{transport === "sse" ? "SSE LIVE" : "POLL"}</span>
         <StatusLabel status={connection === "live" ? status.overallStatus : "stale"} />
@@ -1054,17 +1211,20 @@ function VibeView({
 }) {
   const isFleet = displayScope === "fleet";
   const target = isFleet ? null : selected;
+  const tps = isFleet ? fleet.oneMinuteTps : (target ? effectiveHostTps(target) : 0);
+  const dampedTps = useDampedNumber(tps, { reduceMotion, paused });
+  const visualNodes = useMemo(() => fleetVisualNodes(machines), [machines]);
+
   if (!isFleet && !target) {
     return <section className="vibe-view"><EmptyState /></section>;
   }
 
   const load = isFleet
     ? fleetLoadPresentation(fleet)
-    : machineLoadPresentation(target);
+    : machineLoadPresentation({ ...target, oneMinute: { ...target.oneMinute, tps } });
   const state = load.state;
-  const tps = isFleet ? fleet.oneMinuteTps : target.oneMinute?.tps || 0;
   const fiveMinTps = isFleet ? fleet.fiveMinuteTps : target.fiveMinutes?.tps || 0;
-  const sessions = isFleet ? fleet.activeSessions || 0 : target.activeSessions || 0;
+  const sessions = isFleet ? fleet.activeSessions || 0 : effectiveHostSessions(target);
   const rpm = isFleet ? fleet.oneMinuteRequests || 0 : target.oneMinute?.requests || 0;
   const cpu = finiteMetric(isFleet ? fleet.cpuPercent : target.cpuPercent);
   const mem = finiteMetric(isFleet ? fleet.memoryPercent : target.memoryPercent);
@@ -1076,7 +1236,6 @@ function VibeView({
   const tpsHistory = isFleet
     ? (fleet.tpsHistory || []).map((p) => p.tps)
     : (target.tpsHistory || []).map((p) => p.tps);
-  const visualNodes = useMemo(() => fleetVisualNodes(machines), [machines]);
   const liveNodes = Math.max(0, Number(fleet.liveMachineCount) || 0);
   const totalNodes = Math.max(liveNodes, Number(fleet.machineCount) || machines.length);
   const overdrive = Boolean(
@@ -1192,7 +1351,7 @@ function VibeView({
             <small>5M {formatTps(fiveMinTps)}</small>
           </div>
           <div className="vibe-hero-value">
-            <strong>{formatTps(tps)}</strong>
+            <strong>{formatTps(dampedTps)}</strong>
             <small>TPS</small>
           </div>
           <div className="vibe-load-bar" aria-label={`Load ${Math.round(load.score * 100)}%`}>
@@ -1201,7 +1360,7 @@ function VibeView({
         </div>
 
         <div className="vibe-matrix">
-          <MatrixStat label="SESS" value={sessions} accent="primary" />
+          <MatrixStat label="SESS" value={sessions > 0 ? `×${sessions}` : 0} accent="primary" />
           <MatrixStat label="RPM" value={rpm} accent="secondary" />
           <MatrixStat
             label="CPU"
@@ -1289,12 +1448,18 @@ function HarnessPills({ harnesses }) {
       {entries.map(([key, metrics]) => {
         const meta = harnessPresentation(key);
         const tps = Number(metrics?.tps) || 0;
-        const sess = Number(metrics?.activeSessions) || 0;
+        const sess = Math.max(1, Math.round(Number(metrics?.activeSessions) || 0));
+        const standby = tps <= 0;
         return (
-          <span className="harness-pill" key={key} style={{ "--harness-color": meta.color }}>
+          <span
+            className={`harness-pill ${standby ? "is-standby" : "is-active"}`}
+            key={key}
+            style={{ "--harness-color": meta.color }}
+            title={standby ? `${meta.label}: ${sess} standby session(s)` : `${meta.label}: ${formatTps(tps)} TPS`}
+          >
             <i />
             <b>{meta.short}</b>
-            <small>{tps > 0 ? formatTps(tps) : `${sess} sess`}</small>
+            <small>{tps > 0 ? formatTps(tps) : `×${sess}`}</small>
           </span>
         );
       })}
@@ -1472,6 +1637,7 @@ function PulseView({
   const dlValues = wanPoints.map((p) => Number(p.downloadMbps) || 0);
   const ulValues = wanPoints.map((p) => Number(p.uploadMbps) || 0);
   const tpsValues = (codex.tpsHistory || []).map((p) => Number(p.tps) || 0);
+  const dampedTps = useDampedNumber(codex.oneMinuteTps, { reduceMotion, paused });
   const latency = networkLatencyMetric(network);
   const clients = networkClientsMetric(network);
   const cpu = finiteMetric(codex.cpuPercent);
@@ -1482,7 +1648,7 @@ function PulseView({
       <div className="pulse-top-strip">
         <PulseMetric label="DOWNLOAD" value={formatMetric(network.downloadMbps)} unit="Mbps" tone="secondary" />
         <PulseMetric label="UPLOAD" value={formatMetric(network.uploadMbps)} unit="Mbps" tone="accent" />
-        <PulseMetric label={displayScope === "fleet" ? "FLEET TPS" : "HOST TPS"} value={formatTps(codex.oneMinuteTps)} unit="t/s" tone="primary" />
+        <PulseMetric label={displayScope === "fleet" ? "FLEET TPS" : "HOST TPS"} value={formatTps(dampedTps)} unit="t/s" tone="primary" />
         {displayScope === "fleet" ? (
           <PulseMetric label="LATENCY" value={latency.value} unit={latency.unit || "ms"} tone={latency.accent || "normal"} />
         ) : (
@@ -1527,7 +1693,7 @@ function PulseView({
         {displayScope === "fleet" ? (
           <PulseFact label="CLIENTS" value={clients.value} />
         ) : (
-          <PulseFact label="SESSIONS" value={codex.activeSessions || 0} />
+          <PulseFact label="SESSIONS" value={codex.activeSessions ? `×${codex.activeSessions}` : 0} />
         )}
         <button type="button" className="pulse-nodes-btn" onClick={onAllMachines}>
           <span>{status.machines.length} NODES</span>
@@ -1535,7 +1701,6 @@ function PulseView({
         </button>
       </div>
 
-      {/* Desktop split machine quick bar */}
       <div className="pulse-desktop-rail">
         <div className="rail-head">
           <span>NODES ({status.machines.length})</span>
@@ -1544,9 +1709,9 @@ function PulseView({
         <div className="rail-list">
           {status.machines.slice(0, 6).map((m) => (
             <button key={m.machineId} type="button" onClick={() => onMachine(m.machineId)}>
-              <i className={`dot ${m.status}`} />
+              <i className={`dot ${m.pet?.state === "waiting" ? "stale" : m.status}`} />
               <span className="rail-name">{m.machineName}</span>
-              <strong>{formatTps(m.oneMinute?.tps)}</strong>
+              <strong>{m.pet?.state === "waiting" ? "WAIT" : formatTps(effectiveHostTps(m))}</strong>
             </button>
           ))}
         </div>
@@ -1592,7 +1757,7 @@ function MachinesView({
   const ordered = useMemo(() => [...machines].sort((left, right) => {
     const rank = { live: 0, stale: 1, error: 2 };
     const diff = (rank[left.status] ?? 3) - (rank[right.status] ?? 3);
-    return diff || Number(right.oneMinute?.tps || 0) - Number(left.oneMinute?.tps || 0);
+    return diff || effectiveHostTps(right) - effectiveHostTps(left);
   }), [machines]);
 
   if (!ordered.length) return <section className="machines-view"><EmptyState /></section>;
@@ -1602,7 +1767,6 @@ function MachinesView({
 
   return (
     <section className={`machines-view scope-${displayScope} ${hideTabs ? "single-host" : ""}`}>
-      {/* Desktop directory + Mobile/Kiosk Fleet matrix */}
       <aside className="machines-directory">
         <div className="directory-head">
           <span>NODES · {ordered.length}</span>
@@ -1615,21 +1779,31 @@ function MachinesView({
             const mem = finiteMetric(machine.memoryPercent);
             const isSelected = focusMachine?.machineId === machine.machineId;
             const working = isMachineWorking(machine);
+            const isWaiting = machine.status === "live" && machine.pet?.state === "waiting";
+            const hostTps = effectiveHostTps(machine);
+            const hostSess = effectiveHostSessions(machine);
             const harnessKeys = machine.harnesses ? Object.keys(machine.harnesses).slice(0, 3) : [];
             return (
               <button
                 type="button"
                 key={machine.machineId}
-                className={`directory-row ${isSelected ? "selected" : ""} ${working ? "is-working" : ""} status-${machine.status}`}
+                className={`directory-row ${isSelected ? "selected" : ""} ${working ? "is-working" : ""} ${isWaiting ? "is-waiting" : ""} status-${machine.status}`}
                 onClick={() => (displayScope === "fleet" ? onFocus(machine.machineId) : onSelect(machine.machineId))}
               >
                 <Icon size={18} className="row-icon" />
                 <div className="row-id">
                   <strong>{machine.machineName}</strong>
-                  <span>{machine.platform} · {machine.activeSessions || 0} sess · {machine.oneMinute?.requests || 0} rpm</span>
+                  <span>
+                    {machine.platform}
+                    {" · "}
+                    {hostSess > 0 ? `×${hostSess}` : "idle"}
+                    {" · "}
+                    {machine.oneMinute?.requests || 0} rpm
+                  </span>
                 </div>
                 <div className="row-harnesses">
-                  {harnessKeys.map((k) => {
+                  {isWaiting ? <span className="row-wait-tag">WAIT</span> : null}
+                  {harnessKeys.slice(0, isWaiting ? 2 : 3).map((k) => {
                     const meta = harnessPresentation(k);
                     return (
                       <span className="row-harness-tag" key={k} style={{ "--harness-color": meta.color }}>
@@ -1651,10 +1825,10 @@ function MachinesView({
                 </div>
                 <MiniSparkline
                   values={(machine.tpsHistory || []).map((p) => Number(p.tps) || 0)}
-                  color={working ? palette.primary : palette.muted}
+                  color={isWaiting ? palette.warn : working ? palette.primary : palette.muted}
                 />
                 <div className="row-tps">
-                  <strong>{formatTps(machine.oneMinute?.tps)}</strong>
+                  <strong>{formatTps(hostTps)}</strong>
                   <small>TPS</small>
                 </div>
                 <ChevronRight size={15} className="row-arrow" />
@@ -1670,7 +1844,6 @@ function MachinesView({
         </div>
       </aside>
 
-      {/* Host focus panel */}
       <div className="machine-inspector">
         {!hideTabs ? (
           <div className="host-tabs" role="tablist" aria-label="Select host">
@@ -1683,7 +1856,7 @@ function MachinesView({
                 className={focusMachine?.machineId === m.machineId ? "selected" : ""}
                 onClick={() => onSelect(m.machineId)}
               >
-                <i className={`dot ${m.status}`} />
+                <i className={`dot ${m.pet?.state === "waiting" ? "stale" : m.status}`} />
                 <span>{m.machineName}</span>
               </button>
             ))}
@@ -1707,6 +1880,7 @@ function MachinesView({
 function MachineInspectorBody({ machine, palette, reduceMotion, paused, lastArrivalAt }) {
   const Icon = machineIcon(machine.platform);
   const activity = machineActivity(machine);
+  const hostTps = effectiveHostTps(machine);
   const cpu = finiteMetric(machine.cpuPercent);
   const mem = finiteMetric(machine.memoryPercent);
   const tpsValues = (machine.tpsHistory || []).map((p) => Number(p.tps) || 0);
@@ -1728,7 +1902,7 @@ function MachineInspectorBody({ machine, palette, reduceMotion, paused, lastArri
       </div>
 
       <div className="inspector-kpis">
-        <PulseMetric label="1M TPS" value={formatTps(machine.oneMinute?.tps)} tone={activity.active ? "primary" : "normal"} />
+        <PulseMetric label="1M TPS" value={formatTps(hostTps)} tone={activity.active ? "primary" : "normal"} />
         <PulseMetric label="5M TPS" value={formatTps(machine.fiveMinutes?.tps)} />
         <PulseMetric label="RPM" value={machine.oneMinute?.requests || 0} tone="secondary" />
         <PulseMetric label="CPU / MEM" value={`${cpu === null ? "—" : Math.round(cpu)}% / ${mem === null ? "—" : Math.round(mem)}%`} tone={cpu !== null && cpu >= 88 ? "danger" : "normal"} />
@@ -1765,6 +1939,7 @@ function PetView({
   machines,
   selected,
   fleet,
+  petActs,
   displayScope,
   followMode,
   onFollowMode,
@@ -1781,6 +1956,10 @@ function PetView({
         status={status}
         machines={machines}
         fleet={fleet}
+        petActs={petActs}
+        timeZone={timeZone}
+        reduceMotion={reduceMotion}
+        paused={paused}
         onSelectHost={onSelectHost}
       />
     );
@@ -1789,6 +1968,7 @@ function PetView({
     <HostPetView
       machines={machines}
       selected={selected}
+      petAct={selected ? petActs?.get(selected.machineId) : null}
       timeZone={timeZone}
       followMode={followMode}
       onFollowMode={onFollowMode}
@@ -1834,10 +2014,10 @@ function MiniSparkline({ values = [], color = "#38d891" }) {
   );
 }
 
-function PetPedestalCanvas({ stateId, activity, localHour, palette, reduceMotion, paused }) {
+function PetPedestalCanvas({ stateId, effectiveAct = "chill", activity, localHour, palette, reduceMotion, paused }) {
   const canvasRef = useRef(null);
-  const stateRef = useRef({ stateId, activity, localHour, palette });
-  stateRef.current = { stateId, activity, localHour, palette };
+  const stateRef = useRef({ stateId, effectiveAct, activity, localHour, palette });
+  stateRef.current = { stateId, effectiveAct, activity, localHour, palette };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1886,17 +2066,22 @@ function PetPedestalCanvas({ stateId, activity, localHour, palette, reduceMotion
       if (frameId !== null) cancelAnimationFrame(frameId);
       observer?.disconnect();
     };
-  }, [paused, reduceMotion, stateId, localHour, palette]);
+  }, [paused, reduceMotion, stateId, effectiveAct, localHour, palette]);
 
   return <canvas ref={canvasRef} className="pet-pedestal-canvas" aria-hidden="true" />;
 }
 
-function FleetPetView({ status, machines, fleet, onSelectHost }) {
+function FleetPetView({ status, machines, fleet, petActs, timeZone, reduceMotion, paused, onSelectHost }) {
+  const localHour = currentHourInZone(timeZone);
+  const dampedFleetTps = useDampedNumber(fleet.oneMinuteTps, { reduceMotion, paused });
   const featured = [...machines]
     .sort((left, right) => {
+      const leftWait = left.status === "live" && left.pet?.state === "waiting" ? -1 : 0;
+      const rightWait = right.status === "live" && right.pet?.state === "waiting" ? -1 : 0;
+      if (leftWait !== rightWait) return leftWait - rightWait;
       const statusRank = { live: 0, stale: 1, error: 2 };
       const difference = (statusRank[left.status] ?? 3) - (statusRank[right.status] ?? 3);
-      return difference || Number(right.oneMinute?.tps || 0) - Number(left.oneMinute?.tps || 0);
+      return difference || effectiveHostTps(right) - effectiveHostTps(left);
     })
     .slice(0, 4);
   const overflow = Math.max(0, machines.length - featured.length);
@@ -1908,23 +2093,43 @@ function FleetPetView({ status, machines, fleet, onSelectHost }) {
           {featured.map((machine) => {
             const pet = machine.pet;
             const spriteUrl = resolvePetSpriteUrl(pet);
+            const resolved = petActs?.get(machine.machineId) || resolveEffectivePetAct(machine, null, { localHour });
+            const energyPct = resolved.act === "waiting"
+              ? 100
+              : Math.min(100, Math.round(Math.sqrt(resolved.tps / 16_000) * 100));
             return (
               <button
                 type="button"
-                className={`fleet-pet-node ${machine.status}`}
+                className={`fleet-pet-node ${machine.status} act-${resolved.act}`}
                 key={machine.machineId}
                 onClick={() => onSelectHost?.(machine.machineId)}
                 title={`Inspect ${machine.machineName}`}
               >
                 {pet && spriteUrl ? (
-                  <PetSprite key={petSpriteKey(machine, pet)} pet={pet} machineName={machine.machineName} spriteUrl={spriteUrl} tps={machine.oneMinute?.tps} interactive={false} />
+                  <PetSprite
+                    key={petSpriteKey(machine, pet)}
+                    pet={pet}
+                    effectiveAct={resolved.act}
+                    machineName={machine.machineName}
+                    spriteUrl={spriteUrl}
+                    tps={resolved.tps}
+                    paused={paused}
+                    interactive={false}
+                  />
                 ) : (
                   <div className="fleet-pet-machine" aria-hidden="true"><Monitor /></div>
                 )}
                 <div className="fleet-pet-meta">
                   <strong>{machine.machineName}</strong>
-                  <span>{formatTps(machine.oneMinute?.tps)} t/s · {machineActivity(machine).label}</span>
-                  <small>{machine.activeSessions || 0} sess · {machine.oneMinute?.requests || 0} rpm</small>
+                  <span>{formatTps(resolved.tps)} t/s · {resolved.label}</span>
+                  <small>
+                    {resolved.sessions > 0 ? `×${resolved.sessions}` : "0 sess"}
+                    {" · "}
+                    {machine.oneMinute?.requests || 0} rpm
+                  </small>
+                  <i className="fleet-pet-energy" aria-hidden="true">
+                    <b style={{ width: `${Math.max(resolved.sessions > 0 ? 14 : 4, energyPct)}%` }} />
+                  </i>
                 </div>
               </button>
             );
@@ -1949,10 +2154,10 @@ function FleetPetView({ status, machines, fleet, onSelectHost }) {
       <div className="pet-metrics fleet-pet-metrics">
         <div className="pet-primary-metric">
           <span>FLEET · 1 MINUTE</span>
-          <div><strong>{formatTps(fleet.oneMinuteTps)}</strong><small>TPS</small></div>
+          <div><strong>{formatTps(dampedFleetTps)}</strong><small>TPS</small></div>
         </div>
         <div className="pet-secondary-metrics">
-          <PetTokenStat label="ACTIVE" value={fleet.activeSessions || 0} detail={`${fleet.oneMinuteRequests || 0} RPM`} />
+          <PetTokenStat label="ACTIVE" value={fleet.activeSessions ? `×${fleet.activeSessions}` : 0} detail={`${fleet.oneMinuteRequests || 0} RPM`} />
           <PetTokenStat label="WORKING" value={fleet.workingMachineCount || 0} detail={`${fleet.liveMachineCount || 0} LIVE`} />
           <PetTokenStat label="CPU / MEM" value={`${fleet.cpuPercent === null ? "—" : Math.round(fleet.cpuPercent)}%`} detail={`MEM ${fleet.memoryPercent === null ? "—" : Math.round(fleet.memoryPercent)}%`} barPercent={fleet.cpuPercent} />
         </div>
@@ -1962,22 +2167,42 @@ function FleetPetView({ status, machines, fleet, onSelectHost }) {
   );
 }
 
-function HostPetView({ machines, selected, timeZone, followMode, onFollowMode, onSelect, palette, reduceMotion, paused }) {
+function HostPetView({
+  machines,
+  selected,
+  petAct,
+  timeZone,
+  followMode,
+  onFollowMode,
+  onSelect,
+  palette,
+  reduceMotion,
+  paused,
+}) {
   useClock(60_000);
+  const localHour = currentHourInZone(timeZone);
+  const resolvedAct = selected
+    ? (petAct || resolveEffectivePetAct(selected, null, { localHour }))
+    : null;
+  const hostTps = resolvedAct ? resolvedAct.tps : 0;
+  const dampedTps = useDampedNumber(hostTps, { reduceMotion, paused });
+
   if (!selected) return <section className="pet-view"><EmptyState /></section>;
   const pet = selected.pet;
   const spriteUrl = resolvePetSpriteUrl(pet);
   const petState = pet?.state || "idle";
-  const load = machineLoadPresentation(selected);
+  const effectiveAct = resolvedAct?.act || petState;
+  const load = machineLoadPresentation({ ...selected, oneMinute: { ...selected.oneMinute, tps: hostTps } });
   const cpu = finiteMetric(selected.cpuPercent);
   const mem = finiteMetric(selected.memoryPercent);
   const outputTok = selected.oneMinute?.outputTokens || 0;
   const reasonTok = selected.oneMinute?.reasoningOutputTokens || 0;
   const reasonPercent = outputTok > 0 ? Math.min(100, Math.round((reasonTok / outputTok) * 100)) : 0;
-  const localHour = currentHourInZone(timeZone);
+  const hostSessions = resolvedAct?.sessions ?? effectiveHostSessions(selected);
   const bubble = resolvePetStatusBubble({
     petState,
-    tps: selected.oneMinute?.tps,
+    effectiveAct,
+    tps: hostTps,
     cpu,
     cachePercent: selected.cachePercent || 0,
     reasonPercent,
@@ -1985,10 +2210,11 @@ function HostPetView({ machines, selected, timeZone, followMode, onFollowMode, o
   });
 
   return (
-    <section className={`pet-view pet-state-${petState} ${pet ? "" : "pet-unconfigured"}`}>
+    <section className={`pet-view pet-state-${effectiveAct} ${pet ? "" : "pet-unconfigured"}`}>
       <div className="pet-stage">
         <PetPedestalCanvas
           stateId={load.state.id}
+          effectiveAct={effectiveAct}
           activity={load.sceneProfile?.activity || 0}
           localHour={localHour}
           palette={palette}
@@ -2002,15 +2228,16 @@ function HostPetView({ machines, selected, timeZone, followMode, onFollowMode, o
             <PetSprite
               key={petSpriteKey(selected, pet)}
               pet={pet}
+              effectiveAct={effectiveAct}
               machineName={selected.machineName}
               spriteUrl={spriteUrl}
-              tps={selected.oneMinute?.tps}
+              tps={hostTps}
               allowPatrol
               paused={paused}
             />
             <div className="pet-identity">
               <strong>{pet.displayName}</strong>
-              <span>{PET_STATE_LABELS[pet.state] || pet.state.toUpperCase()}</span>
+              <span>{resolvedAct?.label || PET_STATE_LABELS[effectiveAct] || effectiveAct.toUpperCase()}</span>
             </div>
             <div className="pet-stage-harnesses">
               <HarnessPills harnesses={selected.harnesses} />
@@ -2034,7 +2261,7 @@ function HostPetView({ machines, selected, timeZone, followMode, onFollowMode, o
       <div className="pet-metrics">
         <div className="pet-primary-metric">
           <span>1 MINUTE</span>
-          <div><strong>{formatTps(selected.oneMinute.tps)}</strong><small>TPS</small></div>
+          <div><strong>{formatTps(dampedTps)}</strong><small>TPS</small></div>
         </div>
         <div className="pet-secondary-metrics">
           <PetTokenStat
@@ -2053,7 +2280,7 @@ function HostPetView({ machines, selected, timeZone, followMode, onFollowMode, o
           />
           <PetTokenStat
             label="SESS / RPM"
-            value={`${selected.activeSessions || 0}`}
+            value={hostSessions > 0 ? `×${hostSessions}` : "0"}
             unit={`/ ${selected.oneMinute?.requests || 0}`}
             detail={`CPU ${cpu === null ? "—" : Math.round(cpu)}% · MEM ${mem === null ? "—" : Math.round(mem)}%`}
             barPercent={cpu}
@@ -2107,9 +2334,10 @@ function ChronoView({ status, fleet, codex, displayScope, selected, theme = "obs
   const now = useClock(1000);
   const shift = isKioskUa && !paused ? burnInShiftOffset(now.valueOf()) : { x: 0, y: 0 };
   const daily = status.daily;
-  const activeTps = displayScope === "fleet" ? fleet.oneMinuteTps : selected?.oneMinute?.tps || 0;
+  const activeTps = displayScope === "fleet" ? fleet.oneMinuteTps : (selected ? effectiveHostTps(selected) : 0);
   const working = activeTps > 0.05 || (codex.activeSessions || 0) > 0;
   const timeZone = status.site?.timeZone || "Asia/Shanghai";
+  const peakClock = formatPeakClock(daily?.peakAt, timeZone);
 
   const [hh, mm, rawSec] = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
@@ -2140,7 +2368,7 @@ function ChronoView({ status, fleet, codex, displayScope, selected, theme = "obs
           <span className={`chrono-state ${working ? "active" : ""}`}>
             <i />
             {working
-              ? `${formatTps(activeTps)} TPS · ${codex.activeSessions || 0} SESS`
+              ? `${formatTps(activeTps)} TPS · ×${codex.activeSessions || 0}`
               : `${fleet.liveMachineCount || 0}/${fleet.machineCount || 0} STANDBY`}
           </span>
         </div>
@@ -2159,8 +2387,20 @@ function ChronoView({ status, fleet, codex, displayScope, selected, theme = "obs
         <ChronoDayStrip hourlyTokens={daily?.hourlyTokens} currentHour={hourInt} />
 
         <div className="chrono-arena">
-          <ArenaTile icon={Flame} label="TODAY BURN" value={daily ? formatCompact(daily.totalTokens) : "—"} unit="TOK" tone="primary" />
-          <ArenaTile icon={Gauge} label="PEAK TPS" value={daily ? formatTps(daily.peakOneMinuteTps) : "—"} unit="t/s" tone="secondary" />
+          <ArenaTile
+            icon={Flame}
+            label="TODAY BURN"
+            value={daily ? formatCompact(daily.totalTokens) : "—"}
+            unit={daily?.activeSeconds > 0 ? `TOK · ${formatDuration(daily.activeSeconds)}` : "TOK"}
+            tone="primary"
+          />
+          <ArenaTile
+            icon={Gauge}
+            label="PEAK TPS"
+            value={daily ? formatTps(daily.peakOneMinuteTps) : "—"}
+            unit={peakClock ? `t/s @ ${peakClock}` : "t/s"}
+            tone="secondary"
+          />
           <ArenaTile icon={Sparkles} label="CACHE SAVED" value={daily ? `${daily.cacheSavingsPercent}%` : `${fleet.cachePercent || 0}%`} tone="accent" />
           <ArenaTile icon={Clock3} label="STREAK" value={daily ? formatDuration(daily.currentStreakSeconds) : "0s"} unit={daily && daily.longestStreakSeconds ? `BEST ${formatDuration(daily.longestStreakSeconds)}` : ""} tone="warn" />
         </div>
@@ -2170,7 +2410,6 @@ function ChronoView({ status, fleet, codex, displayScope, selected, theme = "obs
 }
 
 function DotMatrixClock({ hm, sec }) {
-  // Renders 5x7 dot-matrix SVG glyphs for `HH:MM` + compact `:SS` for Nothing / Dot Mono style
   const chars = [...hm];
   const cell = 7.5;
   const gapChar = 10;
@@ -2226,6 +2465,7 @@ function ChronoDayStrip({ hourlyTokens, currentHour }) {
             className={`day-bar ${bucket.tokens > 0 ? "has-data" : ""} ${bucket.isCurrent ? "is-current" : ""} ${bucket.isPeak ? "is-peak" : ""}`}
             title={`${String(bucket.hour).padStart(2, "0")}:00 · ${formatCompact(bucket.tokens)} tok`}
           >
+            {bucket.isPeak ? <b className="peak-dot" aria-hidden="true" /> : null}
             <i style={{ height: `${Math.max(8, Math.round(bucket.level * 100))}%` }} />
           </div>
         ))}
@@ -2433,6 +2673,8 @@ function GeekHudDialog({
   onImmersive,
   autoDirector,
   onAutoDirector,
+  showcaseCycle,
+  onShowcaseCycle,
   motionPaused,
   onMotionPaused,
   isKioskUa,
@@ -2520,6 +2762,9 @@ function GeekHudDialog({
                 <button type="button" className={autoDirector ? "active" : ""} onClick={() => onAutoDirector(!autoDirector)}>
                   AUTO-DIRECTOR: {autoDirector ? "ON" : "OFF"}
                 </button>
+                <button type="button" className={showcaseCycle ? "active" : ""} onClick={() => onShowcaseCycle(!showcaseCycle)}>
+                  SHOWCASE: {showcaseCycle ? "ON" : "OFF"}
+                </button>
                 <button type="button" className={motionPaused ? "active" : ""} onClick={() => onMotionPaused(!motionPaused)}>
                   {motionPaused ? <Play size={12} /> : <Pause size={12} />}
                   {motionPaused ? "RESUME MOTION" : "PAUSE MOTION"}
@@ -2606,12 +2851,26 @@ function PetMachineControl({ machines, selected, followMode, onFollowMode, onSel
   );
 }
 
-function PetSprite({ pet, machineName, spriteUrl, tps = 0, allowPatrol = false, paused = false, interactive = true }) {
+function PetSprite({
+  pet,
+  effectiveAct = null,
+  machineName,
+  spriteUrl,
+  tps = 0,
+  allowPatrol = false,
+  paused = false,
+  interactive = true,
+}) {
+  const rootRef = useRef(null);
   const actorRef = useRef(null);
   const shadowRef = useRef(null);
+  const ghostRef = useRef(null);
   const prevFrameRef = useRef(null);
   const currFrameRef = useRef(null);
   const tpsRef = useRef(tps);
+  const maxPatrolRef = useRef(34);
+  const startedAtRef = useRef(null);
+  const prevMotionFamilyRef = useRef(null);
   const jumpTimerRef = useRef(null);
   const [transientState, setTransientState] = useState(null);
   tpsRef.current = tps;
@@ -2620,8 +2879,9 @@ function PetSprite({ pet, machineName, spriteUrl, tps = 0, allowPatrol = false, 
   const petState = pet.state || "idle";
   const petVersion = pet.spriteVersionNumber;
   const petHash = pet.assetHash;
-  const animationState = transientState || petState;
-  const animation = petAnimationForState(animationState);
+  const resolvedState = transientState || normalizePetTimelineState(effectiveAct || petState);
+  const animCompatState = resolvedState === "turbo" ? "running" : resolvedState === "sleep" ? "idle" : resolvedState;
+  const animation = petAnimationForState(animCompatState);
   const spriteGrid = petSpriteGrid({ spriteVersionNumber: petVersion });
   const reduceMotion = paused || shouldReducePetMotion(navigator.userAgent, prefersReducedMotion);
 
@@ -2629,16 +2889,42 @@ function PetSprite({ pet, machineName, spriteUrl, tps = 0, allowPatrol = false, 
     if (jumpTimerRef.current) clearTimeout(jumpTimerRef.current);
   }, []);
 
+  // Measure real stage & sprite CSS widths so wide patrol never clips on 640x360 Kiosk or wide Desktop
+  useEffect(() => {
+    if (!allowPatrol) return undefined;
+    const rootEl = rootRef.current;
+    const stageEl = rootEl?.parentElement;
+    if (!rootEl || !stageEl) return undefined;
+    const measure = () => {
+      const stageW = stageEl.getBoundingClientRect().width;
+      const spriteW = rootEl.getBoundingClientRect().width;
+      maxPatrolRef.current = computeSafePatrolRadius(stageW, spriteW);
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(stageEl);
+    observer.observe(rootEl);
+    return () => observer.disconnect();
+  }, [allowPatrol]);
+
   useEffect(() => {
     const currEl = currFrameRef.current;
     const prevEl = prevFrameRef.current;
+    const ghostEl = ghostRef.current;
     const actorEl = actorRef.current;
     const shadowEl = shadowRef.current;
     if (!currEl || !prevEl || !actorEl || !shadowEl) return undefined;
 
     const grid = petSpriteGrid({ spriteVersionNumber: petVersion });
-    const timeline = buildNaturalPetTimeline(animationState, petVersion, reduceMotion);
-    const startedAt = window.performance.now();
+    const timeline = buildNaturalPetTimeline(resolvedState, petVersion, reduceMotion);
+    const motionFamily = resolvedState === "running" || resolvedState === "turbo" ? "patrol" : resolvedState;
+    if (startedAtRef.current === null || prevMotionFamilyRef.current !== motionFamily) {
+      startedAtRef.current = window.performance.now();
+      prevMotionFamilyRef.current = motionFamily;
+    }
+    const startedAt = startedAtRef.current;
+
     let animationFrame = null;
     let lastTick = -Infinity;
     let lastCurrPos = "";
@@ -2649,14 +2935,16 @@ function PetSprite({ pet, machineName, spriteUrl, tps = 0, allowPatrol = false, 
       if (timestamp - lastTick >= budget || lastTick === -Infinity) {
         lastTick = timestamp;
         const motion = sampleNaturalPetMotion(timeline, timestamp - startedAt, {
-          state: animationState,
+          state: resolvedState,
           tps: tpsRef.current,
           allowPatrol,
+          maxPatrolPx: allowPatrol ? maxPatrolRef.current : 14,
           reduceMotion,
         });
         const currPos = `${grid.columnPosition(motion.currentFrame.columnIndex)} ${grid.rowPosition(motion.currentFrame.rowIndex)}`;
         if (currPos !== lastCurrPos) {
           currEl.style.backgroundPosition = currPos;
+          if (ghostEl) ghostEl.style.backgroundPosition = currPos;
           lastCurrPos = currPos;
         }
         const prevPos = `${grid.columnPosition(motion.previousFrame.columnIndex)} ${grid.rowPosition(motion.previousFrame.rowIndex)}`;
@@ -2674,20 +2962,29 @@ function PetSprite({ pet, machineName, spriteUrl, tps = 0, allowPatrol = false, 
           if (currEl.style.opacity !== "1") currEl.style.opacity = "1";
         }
 
+        if (ghostEl) {
+          if (motion.ghostAlpha > 0.01) {
+            ghostEl.style.opacity = motion.ghostAlpha.toFixed(3);
+            ghostEl.style.transform = `translate3d(${motion.ghostOffsetX.toFixed(1)}px, 0, 0)`;
+          } else if (ghostEl.style.opacity !== "0") {
+            ghostEl.style.opacity = "0";
+          }
+        }
+
         const dirScale = motion.flipX ? -1 : 1;
         actorEl.style.transform = `translate3d(${motion.translateX.toFixed(2)}px, ${motion.translateY.toFixed(2)}px, 0) rotate(${motion.rotateDeg.toFixed(2)}deg) scale(${(dirScale * motion.scaleX).toFixed(4)}, ${motion.scaleY.toFixed(4)})`;
-        shadowEl.style.transform = `translate3d(${(motion.translateX * 0.8).toFixed(2)}px, 0, 0) scale(${motion.shadowScale.toFixed(3)}, 1)`;
+        shadowEl.style.transform = `translate3d(${(motion.translateX * 0.85).toFixed(2)}px, 0, 0) scale(${motion.shadowScale.toFixed(3)}, 1)`;
       }
       if (!reduceMotion && !paused) {
         animationFrame = window.requestAnimationFrame(paintFrame);
       }
     };
 
-    paintFrame(startedAt);
+    paintFrame(window.performance.now());
     return () => {
       if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
     };
-  }, [animationState, petHash, petVersion, reduceMotion, paused, allowPatrol]);
+  }, [resolvedState, petHash, petVersion, reduceMotion, paused, allowPatrol]);
 
   const onPointerEnter = (event) => {
     if (event.pointerType === "mouse") setTransientState("jumping");
@@ -2705,6 +3002,15 @@ function PetSprite({ pet, machineName, spriteUrl, tps = 0, allowPatrol = false, 
     <>
       <span ref={shadowRef} className="pet-ground-shadow" aria-hidden="true" />
       <span ref={actorRef} className="pet-sprite-actor" aria-hidden="true">
+        <span
+          ref={ghostRef}
+          className="pet-sprite-frame pet-sprite-ghost"
+          style={{
+            backgroundImage: `url(${spriteUrl})`,
+            backgroundSize: spriteGrid.backgroundSize,
+            opacity: 0,
+          }}
+        />
         <span
           ref={prevFrameRef}
           className="pet-sprite-frame pet-sprite-prev"
@@ -2727,9 +3033,10 @@ function PetSprite({ pet, machineName, spriteUrl, tps = 0, allowPatrol = false, 
     </>
   );
 
+  const badgeState = effectiveAct || petState;
   if (!interactive) {
     return (
-      <div className={`pet-sprite ${petState}`} data-pet-animation={animation.name} aria-hidden="true">
+      <div ref={rootRef} className={`pet-sprite ${badgeState}`} data-pet-animation={animation.name} aria-hidden="true">
         {spriteContent}
       </div>
     );
@@ -2737,9 +3044,10 @@ function PetSprite({ pet, machineName, spriteUrl, tps = 0, allowPatrol = false, 
 
   return (
     <button
+      ref={rootRef}
       type="button"
-      className={`pet-sprite ${petState}`}
-      aria-label={`${pet.displayName} on ${machineName}, ${PET_STATE_LABELS[petState] || petState}`}
+      className={`pet-sprite ${badgeState}`}
+      aria-label={`${pet.displayName} on ${machineName}, ${PET_STATE_LABELS[badgeState] || badgeState}`}
       data-pet-animation={animation.name}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
@@ -2786,22 +3094,87 @@ function EmptyState() {
 
 function EinkDisplay({ status, connection }) {
   const now = useClock(30_000);
+  const fleet = fleetForStatus(status);
+  const attention = findAttentionMachine(status.machines);
+  const waitingMachine = attention?.kind === "waiting" ? attention.machine : null;
+  const activeHarnessCodes = fleet.harnesses && typeof fleet.harnesses === "object"
+    ? Object.entries(fleet.harnesses)
+      .filter(([, m]) => (Number(m?.tps) || 0) > 0 || (Number(m?.activeSessions) || 0) > 0)
+      .sort((a, b) => (Number(b[1]?.tps) || 0) - (Number(a[1]?.tps) || 0))
+      .slice(0, 4)
+      .map(([k]) => harnessPresentation(k).short)
+      .join(" · ")
+    : "";
+
   return (
     <main className="eink-display">
-      <header><div><h1>OPL FLEET COCKPIT</h1><time>{formatTime(now, status.site?.timeZone)}</time></div><StatusLabel status={connection === "live" ? status.overallStatus : "stale"} /></header>
+      <header>
+        <div>
+          <h1>OPL FLEET COCKPIT</h1>
+          <time>{formatTime(now, status.site?.timeZone)}</time>
+        </div>
+        <div className="eink-header-badges">
+          {waitingMachine ? (
+            <span className="eink-wait-badge">NEEDS INPUT · {waitingMachine.machineName.toUpperCase()}</span>
+          ) : null}
+          <StatusLabel status={connection === "live" ? status.overallStatus : "stale"} />
+        </div>
+      </header>
       <section className="eink-network">
         <h2>INTERNET</h2>
         <div className="metric"><span className="metric-label">DOWNLOAD</span><div><strong>{formatMetric(status.network.downloadMbps)}</strong><span>Mbps</span></div></div>
         <div className="metric"><span className="metric-label">UPLOAD</span><div><strong>{formatMetric(status.network.uploadMbps)}</strong><span>Mbps</span></div></div>
       </section>
       <section className="eink-codex">
-        <h2>CODEX</h2>
-        <div className="metric"><span className="metric-label">1 MINUTE</span><div><strong>{formatTps(status.codex.oneMinuteTps)}</strong><span>TPS</span></div></div>
-        <div className="metric"><span className="metric-label">ACTIVE</span><div><strong>{status.codex.activeSessions}</strong><span>SESSIONS</span></div></div>
+        <div>
+          <h2>FLEET COMPUTE</h2>
+          {activeHarnessCodes ? <p className="eink-harnesses">{activeHarnessCodes}</p> : null}
+        </div>
+        <div className="metric"><span className="metric-label">1 MINUTE</span><div><strong>{formatTps(fleet.oneMinuteTps)}</strong><span>TPS</span></div></div>
+        <div className="metric">
+          <span className="metric-label">{status.daily ? `ACTIVE · TODAY ${formatCompact(status.daily.totalTokens)}` : "ACTIVE"}</span>
+          <div><strong>{fleet.activeSessions}</strong><span>SESSIONS</span></div>
+        </div>
       </section>
-      <footer><span>{status.machines.length} MACHINES</span><span>UPDATED {formatAge(status.generatedAt, true).toUpperCase()}</span></footer>
+      <footer>
+        <span>{fleet.liveMachineCount || status.machines.length}/{status.machines.length} NODES LIVE</span>
+        <span>UPDATED {formatAge(status.generatedAt, true).toUpperCase()}</span>
+      </footer>
     </main>
   );
+}
+
+function useDampedNumber(targetValue, { reduceMotion = false, paused = false } = {}) {
+  const target = Number.isFinite(Number(targetValue)) ? Number(targetValue) : 0;
+  const [display, setDisplay] = useState(target);
+  const currentRef = useRef(target);
+
+  useEffect(() => {
+    if (reduceMotion || paused || Math.abs(target - currentRef.current) < 0.35) {
+      currentRef.current = target;
+      setDisplay(target);
+      return undefined;
+    }
+
+    let rafId = null;
+    const step = () => {
+      const delta = target - currentRef.current;
+      if (Math.abs(delta) < 0.35) {
+        currentRef.current = target;
+        setDisplay(target);
+        return;
+      }
+      currentRef.current += delta * 0.24;
+      setDisplay(currentRef.current);
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [paused, reduceMotion, target]);
+
+  return display;
 }
 
 function useClock(interval = 1000) {
@@ -2851,26 +3224,35 @@ function fleetVisualNodes(machines) {
   const groups = Array.from({ length: 6 }, () => []);
   ordered.forEach((machine, index) => groups[index % groups.length].push(machine));
   return groups.map((group, index) => {
-    const tps = group.reduce((total, machine) => total + Number(machine.oneMinute?.tps || 0), 0);
-    const sessions = group.reduce((total, machine) => total + Number(machine.activeSessions || 0), 0);
+    const tps = group.reduce((total, machine) => total + effectiveHostTps(machine), 0);
+    const sessions = group.reduce((total, machine) => total + effectiveHostSessions(machine), 0);
     const cpu = averageReported(group.map((machine) => machine.cpuPercent));
+    const hasWaiting = group.some((machine) => machine.status === "live" && machine.pet?.state === "waiting");
     return {
       id: `group-${index}`,
       name: `${group.length} nodes`,
       status: group.some((machine) => machine.status === "live") ? "live" : group.some((machine) => machine.status === "stale") ? "stale" : "error",
+      petState: hasWaiting ? "waiting" : "idle",
       ...fleetMachineVisual({ tps, sessions, cpu }),
     };
   });
 }
 
 function fleetNodeFromMachine(machine) {
+  const tps = effectiveHostTps(machine);
+  const sessions = effectiveHostSessions(machine);
   return {
     id: machine.machineId,
     machineId: machine.machineId,
     name: machine.machineName,
     status: machine.status,
+    petState: machine.pet?.state || "idle",
     harnesses: machine.harnesses || null,
-    ...fleetMachineVisual(machine),
+    ...fleetMachineVisual({
+      ...machine,
+      oneMinute: { ...machine.oneMinute, tps },
+      activeSessions: sessions,
+    }),
   };
 }
 
@@ -2887,7 +3269,7 @@ function mergeStatusHistory(previous, next) {
   const previousMachines = new Map((previous?.machines || []).map((machine) => [machine.machineId, machine]));
   const machines = (next.machines || []).map((machine) => {
     const prior = previousMachines.get(machine.machineId);
-    const sample = { at: machine.generatedAt, tps: Number(machine.oneMinute?.tps || 0) };
+    const sample = { at: machine.generatedAt, tps: effectiveHostTps(machine) };
     const sourceHistory = mergeHistorySamples(prior?.tpsHistory, machine.tpsHistory);
     return { ...machine, tpsHistory: appendHistorySample(sourceHistory, sample) };
   });
@@ -2928,7 +3310,7 @@ function fleetForStatus(status = {}) {
     machineCount: Number(source.machineCount ?? status.codex?.machineCount) || machines.length,
     liveMachineCount: Number(source.liveMachineCount ?? status.codex?.liveMachineCount) || 0,
     staleMachineCount: Number(source.staleMachineCount ?? status.codex?.staleMachineCount) || 0,
-    workingMachineCount: Number(source.workingMachineCount) || machines.filter((m) => m.status === "live" && (Number(m.oneMinute?.tps || 0) > 0 || Number(m.activeSessions || 0) > 0)).length,
+    workingMachineCount: Number(source.workingMachineCount) || machines.filter((m) => m.status === "live" && (effectiveHostTps(m) > 0 || effectiveHostSessions(m) > 0)).length,
     harnesses: source.harnesses || status.codex?.harnesses || null,
     tpsHistory: Array.isArray(source.tpsHistory) ? source.tpsHistory : [],
     loadVisualState: source.loadVisualState || null,
@@ -2940,11 +3322,11 @@ function codexForDisplay(status, displayScope, machine) {
   if (!machine) return EMPTY_STATUS.codex;
   return {
     status: machine.status,
-    oneMinuteTps: Number(machine.oneMinute?.tps) || 0,
+    oneMinuteTps: effectiveHostTps(machine),
     fiveMinuteTps: Number(machine.fiveMinutes?.tps) || 0,
     oneMinuteRequests: Number(machine.oneMinute?.requests) || 0,
     cachePercent: Number(machine.cachePercent) || 0,
-    activeSessions: Number(machine.activeSessions) || 0,
+    activeSessions: effectiveHostSessions(machine),
     cpuPercent: finiteMetric(machine.cpuPercent),
     memoryPercent: finiteMetric(machine.memoryPercent),
     harnesses: machine.harnesses || null,
@@ -3005,8 +3387,10 @@ function networkLatencyMetric(network) {
 function machineActivity(machine) {
   if (machine?.status === "error") return { active: false, label: "OFFLINE", detail: machine.platform };
   if (machine?.status === "stale") return { active: false, label: "IDLE", detail: "STALE TELEMETRY" };
-  const currentTps = Number(machine.oneMinute?.tps || 0);
+  if (machine?.pet?.state === "waiting") return { active: true, label: "NEEDS INPUT", detail: "AWAITING APPROVAL" };
+  const currentTps = effectiveHostTps(machine);
   if (currentTps > 0.005) return { active: true, label: "WORKING", detail: "LIVE WORKLOAD" };
+  if (effectiveHostSessions(machine) > 0) return { active: false, label: "STANDBY", detail: `×${effectiveHostSessions(machine)} STANDBY` };
   if (Number(machine.fiveMinutes?.tps || 0) > 0.005) return { active: false, label: "IDLE", detail: "ACTIVE <5M" };
   return { active: false, label: "IDLE", detail: "STANDBY" };
 }
@@ -3030,6 +3414,11 @@ function machineIcon(platform = "") {
   if (lower.includes("server") || lower.includes("linux")) return Server;
   if (lower.includes("windows")) return Monitor;
   return Laptop;
+}
+
+function compactHostLabel(name, maxLen = 12) {
+  const s = String(name || "HOST").trim();
+  return s.length <= maxLen ? s : `${s.slice(0, maxLen - 1)}…`;
 }
 
 function formatMetric(value) {

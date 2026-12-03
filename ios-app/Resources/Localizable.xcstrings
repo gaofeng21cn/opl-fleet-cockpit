@@ -71,6 +71,16 @@
         }
       }
     },
+    "Awaiting approval on %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 正在等待确认"
+          }
+        }
+      }
+    },
     "The Gateway returned HTTP %lld." : {
       "localizations" : {
         "zh-Hans" : {
@@ -261,6 +271,16 @@
         }
       }
     },
+    "Engines" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "活跃引擎"
+          }
+        }
+      }
+    },
     "Enter a valid Gateway address." : {
       "localizations" : {
         "zh-Hans" : {
@@ -407,6 +427,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "附近的数据源"
+          }
+        }
+      }
+    },
+    "Needs input" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待确认"
           }
         }
       }
@@ -697,6 +727,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 App 不支持状态协议 %lld。"
+          }
+        }
+      }
+    },
+    "Today" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日"
           }
         }
       }

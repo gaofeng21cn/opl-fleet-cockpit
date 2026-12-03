@@ -25,10 +25,23 @@ export function normalizeRequestedView(rawView, fallback = "vibe") {
   return VIEW_ALIASES[key] || fallback;
 }
 
+export function findAttentionMachine(machines) {
+  const list = Array.isArray(machines) ? machines : [];
+  const waiting = list.find((m) => m?.status === "live" && m?.pet?.state === "waiting");
+  if (waiting) return { kind: "waiting", machine: waiting };
+  const failed = list.find((m) => m?.status === "error" || m?.pet?.state === "failed");
+  if (failed) return { kind: "failed", machine: failed };
+  return null;
+}
+
 export function decideDirectorView({
   currentView,
   enabled,
   hasWork,
+  hasWaiting = false,
+  showcaseCycle = false,
+  wanBusy = false,
+  workSinceMs = null,
   idleSinceMs = null,
   nowMs = Date.now(),
   lastManualNavMs = 0,
@@ -37,34 +50,63 @@ export function decideDirectorView({
 } = {}) {
   const safeCurrent = VIEWS.includes(currentView) ? currentView : "vibe";
   if (!enabled) return safeCurrent;
-  if (lastManualNavMs > 0 && nowMs - lastManualNavMs < manualCooldownMs) {
+
+  const inManualCooldown = lastManualNavMs > 0 && nowMs - lastManualNavMs < manualCooldownMs;
+
+  // Priority 1: Immediate preemption when an agent awaits human input!
+  // Wakes Chrono standby immediately, or switches from Vibe/Pulse once manual touch cooldown expires.
+  if (hasWaiting && (safeCurrent === "chrono" || !inManualCooldown)) {
+    return "pet";
+  }
+
+  if (inManualCooldown) {
     return safeCurrent;
   }
+
   if (hasWork && safeCurrent === "chrono") {
     return "vibe";
   }
+
   if (
     !hasWork
+    && !hasWaiting
     && Number.isFinite(idleSinceMs)
     && nowMs - idleSinceMs >= idleThresholdMs
-    && (safeCurrent === "vibe" || safeCurrent === "pulse")
+    && (safeCurrent === "vibe" || safeCurrent === "pulse" || safeCurrent === "pet")
   ) {
     return "chrono";
   }
+
+  // Optional gentle active showcase rotation: Vibe (75s) -> Pet (25s) -> Pulse (20s if WAN active)
+  if (
+    hasWork
+    && showcaseCycle
+    && Number.isFinite(workSinceMs)
+    && nowMs - workSinceMs >= 120_000
+    && (safeCurrent === "vibe" || safeCurrent === "pet" || safeCurrent === "pulse")
+  ) {
+    const cycleSpan = wanBusy ? 120_000 : 100_000;
+    const slot = (nowMs - workSinceMs) % cycleSpan;
+    if (slot < 75_000) return "vibe";
+    if (slot < 100_000) return "pet";
+    return "pulse";
+  }
+
   return safeCurrent;
 }
 
-export function recommendedKioskBrightness({ hour, hasWork, constrained } = {}) {
+export function recommendedKioskBrightness({ hour, hasWork, hasWaiting = false, constrained } = {}) {
   const normalizedHour = Number.isFinite(Number(hour))
     ? ((Math.floor(Number(hour)) % 24) + 24) % 24
     : 12;
+  const alert = Boolean(hasWork || hasWaiting || constrained);
   if (normalizedHour >= 23 || normalizedHour < 7) {
-    return hasWork || constrained ? 0.28 : 0.12;
+    return hasWaiting ? 0.42 : alert ? 0.28 : 0.12;
   }
   if (normalizedHour >= 19) {
-    return hasWork || constrained ? 0.52 : 0.30;
+    return hasWaiting ? 0.62 : alert ? 0.52 : 0.30;
   }
-  return constrained || hasWork ? 0.68 : 0.45;
+  return hasWaiting ? 0.78 : alert ? 0.68 : 0.45;
 }
 
 export function burnInShiftOffset(nowMs = Date.now()) {
@@ -86,6 +128,8 @@ export function buildTickerEntry(previousStatus, nextStatus, { timeZone = "Asia/
   const requests = Number(nextStatus.fleet?.oneMinuteRequests) || 0;
   const cachePercent = Number(nextStatus.fleet?.cachePercent ?? nextStatus.codex?.cachePercent) || 0;
   const latencyMs = nextStatus.network?.latencyMs;
+  const waitingHost = machines.find((m) => m.status === "live" && m.pet?.state === "waiting");
+  const prevWaitingId = (previousStatus?.machines || []).find((m) => m.status === "live" && m.pet?.state === "waiting")?.machineId || null;
   const hotMachine = [...machines]
     .filter((m) => m.status === "live")
     .sort((a, b) => (Number(b.oneMinute?.tps) || 0) - (Number(a.oneMinute?.tps) || 0))[0];
@@ -94,24 +138,32 @@ export function buildTickerEntry(previousStatus, nextStatus, { timeZone = "Asia/
   const changed = !previousStatus
     || tpsDelta >= 1
     || activeSessions !== prevSessions
-    || Math.abs((Number(nextStatus.network?.downloadMbps) || 0) - (Number(previousStatus.network?.downloadMbps) || 0)) >= 5;
+    || (waitingHost?.machineId || null) !== prevWaitingId
+    || Math.abs((Number(nextStatus.network?.downloadMbps) || 0) - (Number(previousStatus?.network?.downloadMbps) || 0)) >= 5;
   if (!changed) return null;
 
   const stamp = formatTickerTime(nextStatus.generatedAt, timeZone);
   const tpsText = `${Math.round(fleetTps).toLocaleString("en-US")} t/s`;
-  const lead = hotMachine
-    ? `top ${compactLabel(hotMachine.machineName, 14)} ${Math.round(Number(hotMachine.oneMinute?.tps) || 0).toLocaleString("en-US")}`
-    : null;
   const parts = [`${stamp} [FLEET] ${tpsText}`];
-  if (lead) parts.push(lead);
+  if (waitingHost) {
+    parts.push(`WAIT ${compactLabel(waitingHost.machineName, 12)}`);
+  } else if (hotMachine) {
+    parts.push(`top ${compactLabel(hotMachine.machineName, 14)} ${Math.round(Number(hotMachine.oneMinute?.tps) || 0).toLocaleString("en-US")}`);
+  }
   parts.push(`${cachePercent}% cch`);
-  if (activeSessions > 0) parts.push(`${activeSessions} sess`);
+  if (activeSessions > 0) parts.push(`×${activeSessions}`);
   else if (requests > 0) parts.push(`${requests} rpm`);
   else if (Number.isFinite(Number(latencyMs))) parts.push(`${Number(latencyMs).toFixed(1)}ms`);
   return {
-    id: `${nextStatus.generatedAt}:${Math.round(fleetTps)}:${activeSessions}`,
+    id: `${nextStatus.generatedAt}:${Math.round(fleetTps)}:${activeSessions}:${waitingHost?.machineId || ""}`,
     text: parts.join(" · "),
-    tone: hotMachine?.cpuPercent >= 88 ? "danger" : fleetTps > 0 ? "active" : "muted",
+    tone: hotMachine?.cpuPercent >= 88
+      ? "danger"
+      : waitingHost
+        ? "warn"
+        : fleetTps > 0
+          ? "active"
+          : "muted",
   };
 }
 

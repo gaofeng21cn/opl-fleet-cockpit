@@ -7,7 +7,10 @@ dashboard.
 
 ## Product surfaces
 
-- Home summarizes the most important Codex, host, and network state.
+- Home summarizes fleet and focused-host compute throughput, active multi-engine
+  harnesses (`CDX`, `AGY`, `CLD`, `GEM`, `BEE`, `OPC`, `CSR`), daily token burn,
+  host health, and network state, surfacing an immediate amber `Needs input`
+  alert whenever a live agent enters `pet.state == "waiting"`.
 - Machines orders unavailable and constrained hosts before normal activity. Its
   grid shares one navigation destination across phone and wide-screen layouts.
 - On wide iPhone displays, Home places Codex and network summaries side by side
@@ -16,8 +19,9 @@ dashboard.
 - The Load foreground animation is rendered with SpriteKit from the server-owned
   `loadVisualState`; its work packets are an aggregate metaphor, not individual
   conversations.
-- Widgets, Live Activities, Dynamic Island, and StandBy use a lightweight
-  representation of the same focused-host state.
+- Widgets, Live Activities, Dynamic Island, and StandBy share the same focused
+  host state, including active harness short codes and `WAIT` / `Needs input`
+  approval alerts, and automatically prioritize any live host awaiting input.
 - User-facing navigation, settings, connection, permission, empty-state, Widget,
   and Live Activity text supports English and Simplified Chinese. English is the
   development and fallback language; the app otherwise follows the system language.
@@ -30,6 +34,7 @@ Demo Mode in the Preview section. It includes deterministic coverage for:
 
 - quiet, active, heavy, and constrained load;
 - live and stale machines;
+- multi-harness telemetry (`CDX`, `AGY`, `CLD`, `GEM`, `BEE`) and daily burn totals;
 - known and unavailable CPU telemetry;
 - a configured pet and an unconfigured-pet state; and
 - network throughput history.

@@ -43,3 +43,33 @@ They may be used in HA history, automations, and dashboards. No HACS component,
 MQTT broker, or HA restart is required. REST-created states are transient HA
 runtime entities; Ambient Ops remains their source of truth and refreshes them
 on its configured interval.
+
+## Desk Lighting & Alert Attributes
+
+`sensor.ambient_ops_status` includes structured attributes so desk light strips
+(WLED, Hue, Matter) or smart speakers can mirror cockpit states without extra
+polling:
+
+- `load_state`: `quiet`, `active`, `heavy`, or `constrained`
+- `fleet_tps`: rounded 1-minute fleet throughput (`tok/s`)
+- `waiting_machine_count`: number of live hosts whose agent awaits approval (`pet.state == "waiting"`)
+- `waiting_machines`: array of host names awaiting approval
+- `dominant_harness`: top active AI harness key (for example `codex`, `antigravity`, `claude`, `gemini`, `cromma_bees`) or `"none"` when idle
+
+Example automation trigger for amber desk-lamp pulse when an agent needs input:
+
+```yaml
+alias: "Desk Light - Agent Needs Input"
+trigger:
+  - platform: numeric_state
+    entity_id: sensor.ambient_ops_status
+    attribute: waiting_machine_count
+    above: 0
+action:
+  - service: light.turn_on
+    target:
+      entity_id: light.desk_strip_example
+    data:
+      rgb_color: [255, 178, 26]
+      brightness_pct: 75
+```

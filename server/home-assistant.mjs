@@ -1,3 +1,5 @@
+import { fleetLoadPresentation } from "../src/load-model.mjs";
+
 const SENSOR_DEFINITIONS = [
   ["network_download_mbps", "Network download", "Mbit/s", (status) => status.network.downloadMbps],
   ["network_upload_mbps", "Network upload", "Mbit/s", (status) => status.network.uploadMbps],
@@ -72,6 +74,17 @@ export class HomeAssistantBridge {
 
 export function homeAssistantStates(dashboard, prefix = "ambient_ops") {
   const safePrefix = sanitizeEntityPart(prefix) || "ambient_ops";
+  const fleetSource = dashboard.fleet || dashboard.codex || {};
+  const load = fleetLoadPresentation(fleetSource);
+  const explicitLoadState = typeof fleetSource.loadVisualState?.state === "string"
+    ? fleetSource.loadVisualState.state
+    : null;
+  const machines = Array.isArray(dashboard.machines) ? dashboard.machines : [];
+  const waitingMachines = machines
+    .filter((m) => m?.status === "live" && m?.pet?.state === "waiting")
+    .map((m) => String(m.machineName || m.machineId || "host"));
+  const dominantHarness = resolveDominantHarness(fleetSource.harnesses, machines);
+
   const states = SENSOR_DEFINITIONS.map(([suffix, name, unit, read]) => ({
     entityId: `sensor.${safePrefix}_${suffix}`,
     state: finiteState(read(dashboard)),
@@ -89,12 +102,37 @@ export function homeAssistantStates(dashboard, prefix = "ambient_ops") {
       friendly_name: "Ambient Ops status",
       network_status: dashboard.network.status,
       codex_status: dashboard.codex.status,
+      load_state: explicitLoadState || load.state?.id || "quiet",
+      fleet_tps: Math.round(finiteState(fleetSource.oneMinuteTps)),
+      waiting_machine_count: waitingMachines.length,
+      waiting_machines: waitingMachines,
+      dominant_harness: dominantHarness,
       demo: dashboard.demo,
       generated_at: dashboard.generatedAt,
       source: "Ambient Ops",
     },
   });
   return states;
+}
+
+function resolveDominantHarness(fleetHarnesses, machines) {
+  const totals = {};
+  if (fleetHarnesses && typeof fleetHarnesses === "object") {
+    for (const [key, entry] of Object.entries(fleetHarnesses)) {
+      const score = (Number(entry?.tps) || 0) * 100 + (Number(entry?.activeSessions) || 0);
+      if (score > 0) totals[key] = (totals[key] || 0) + score;
+    }
+  } else {
+    for (const machine of machines) {
+      if (machine?.status !== "live" || !machine?.harnesses) continue;
+      for (const [key, entry] of Object.entries(machine.harnesses)) {
+        const score = (Number(entry?.tps) || 0) * 100 + (Number(entry?.activeSessions) || 0);
+        if (score > 0) totals[key] = (totals[key] || 0) + score;
+      }
+    }
+  }
+  const top = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
+  return top ? top[0] : "none";
 }
 
 function finiteState(value) {
