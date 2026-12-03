@@ -123,11 +123,9 @@ exact JSON bytes. The server rejects stale timestamps and repeated nonces.
 `oplFleet` is optional in `server/status-model.mjs`. When present, the
 Gateway requires snapshot `schemaVersion` 3, exact product/schema/authority
 values, a `stableNodeID` matching the URL `machineId`, a bounded semantic agent
-version, known modes and capabilities, and no unknown envelope or top-level
-fields. Optional `harnesses` entries follow the strict key allowlist
-(`codex`, `antigravity`, `claude`, `gemini`, `opencode`, `cursor`,
-`cromma_bees`, `other`) with only aggregate numeric metrics (`tps`,
-`activeSessions`, `requests`). Snapshots without `oplFleet` discard unknown top-level fields.
+version, known modes and capabilities. The Gateway uses supported harness
+entries and their aggregate `tps`, `activeSessions`, and `requests` metrics.
+It discards unknown fields and future harness names.
 There is no time-based migration switch in the normalizer. In both paths,
 only the normalized allowlist is persisted or projected.
 
@@ -274,5 +272,4 @@ Agents must not send prompts, responses, session identifiers, repository paths,
 or other conversation content. The only accepted file content is the validated
 pet `spritesheet.webp` whose hash is declared by the pet manifest. The server
 stores only its explicit normalized snapshot allowlist and that content-addressed
-image. New `oplFleet` snapshots reject unknown top-level or envelope fields;
-legacy snapshots continue to discard unknown fields.
+image. Snapshot extensions are discarded at the normalization boundary.

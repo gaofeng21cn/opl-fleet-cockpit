@@ -4,7 +4,4 @@
 - A display page must remain a single non-scrolling screen on that target. Verify no clipped, overlapping, or hidden primary content with an ADB screenshot before delivery.
 - Motion that communicates live state on the kiosk must not rely only on CSS animations. Use a deterministic time-driven path that still works when `prefers-reduced-motion` is reported because Android animation scales are disabled.
 
-Documentation ownership and lifecycle are defined in [docs/README.md](docs/README.md).
-Update the owning topic and its language pair with behavior changes; keep execution
-history in Git, CI or the release system. Validate links and assets after retiring
-or moving a document. Do not infer semantic correctness from prose snapshots.
+Update the owning [documentation](docs/README.md) and its language pair with behavior changes. Validate affected links and assets.

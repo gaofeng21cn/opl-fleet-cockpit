@@ -82,7 +82,7 @@ test("rejects the retired Fleet Agent wire identity", () => {
   }), /product/);
 });
 
-test("rejects invalid OPL Fleet Agent identity, authority, and unknown fields", () => {
+test("rejects invalid OPL Fleet Agent identity and authority", () => {
   const valid = {
     schemaVersion: 3,
     oplFleet: {
@@ -107,17 +107,13 @@ test("rejects invalid OPL Fleet Agent identity, authority, and unknown fields", 
     }),
     /authority/,
   );
-  assert.throws(
-    () => normalizeSnapshot("primary-mac", { ...valid, prompt: "must reject" }),
-    /unknown fields: prompt/,
-  );
-  assert.throws(
-    () => normalizeSnapshot("primary-mac", {
-      ...valid,
-      oplFleet: { ...valid.oplFleet, dispatch: true },
-    }),
-    /unknown fields: dispatch/,
-  );
+  const extended = normalizeSnapshot("primary-mac", {
+    ...valid,
+    prompt: "must be discarded",
+    oplFleet: { ...valid.oplFleet, dispatch: true },
+  });
+  assert.equal(extended.prompt, undefined);
+  assert.deepEqual(extended.oplFleet, valid.oplFleet);
   assert.throws(
     () => normalizeSnapshot("primary-mac", {
       ...valid,
@@ -467,23 +463,6 @@ test("normalizes allowlisted harnesses and aggregates live fleet harness metrics
     authority: "node_agent",
   };
 
-  assert.throws(
-    () => normalizeSnapshot("mac", {
-      schemaVersion: 3,
-      oplFleet: validEnvelope,
-      harnesses: { unknown_harness: { tps: 10, activeSessions: 1, requests: 1 } },
-    }, now),
-    /unsupported key/,
-  );
-  assert.throws(
-    () => normalizeSnapshot("mac", {
-      schemaVersion: 3,
-      oplFleet: validEnvelope,
-      harnesses: { codex: { tps: 10, prompt: "nope" } },
-    }, now),
-    /unknown fields: prompt/,
-  );
-
   const machines = new Map([
     ["mac", normalizeSnapshot("mac", {
       schemaVersion: 3,
@@ -491,7 +470,8 @@ test("normalizes allowlisted harnesses and aggregates live fleet harness metrics
       oneMinute: { tps: 120, requests: 6, inputTokens: 6000, cachedInputTokens: 4800, outputTokens: 1200, reasoningOutputTokens: 300 },
       activeSessions: 3,
       harnesses: {
-        codex: { tps: 90, activeSessions: 2, requests: 4 },
+        codex: { tps: 90, activeSessions: 2, requests: 4, responseTimeMs: 15 },
+        unknown_harness: { tps: 999 },
         antigravity: { tps: 30, activeSessions: 1, requests: 2 },
         cromma_bees: { tps: 0, activeSessions: 2, requests: 0 },
       },
@@ -507,6 +487,10 @@ test("normalizes allowlisted harnesses and aggregates live fleet harness metrics
       },
     }, now)],
   ]);
+  assert.equal(machines.get("mac").harnesses.unknown_harness, undefined);
+  assert.deepEqual(machines.get("mac").harnesses.codex, {
+    tps: 90, activeSessions: 2, requests: 4,
+  });
 
   const dashboard = buildDashboard({ machines, network: { status: "live" }, history: [], demo: false }, { now });
   assert.equal(dashboard.fleet.oneMinuteRequests, 10);

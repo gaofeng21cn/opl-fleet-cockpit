@@ -189,11 +189,24 @@ root=${OPL_FLEET_COCKPIT_DEPLOY_TEST_ROOT:?}
 [ -z "${HTTP_PROXY:-}" ] || exit 98
 [ -z "${http_proxy:-}" ] || exit 98
 url=
-for argument in "$@"; do
-  case "$argument" in http://*) url=$argument ;; esac
+output=
+write_code=false
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    http://*) url=$1 ;;
+    -o) shift; output=$1 ;;
+    -w) shift; write_code=true ;;
+  esac
+  shift
 done
 if [ "${url##*/}" = healthz ]; then
-  printf '%s\n' '{"ok":true,"mode":"live","network":"live","codex":"live","machines":3}'
+  health='{"ok":true,"mode":"live","network":"error","codex":"waiting","machines":0}'
+  if [ -n "$output" ]; then
+    printf '%s\n' "$health" > "$output"
+  else
+    printf '%s\n' "$health"
+  fi
+  if [ "$write_code" = true ]; then printf '%s' 200; fi
 else
   if [ -f "$root/gateway-present" ]; then
     image=$(awk -F= '$1 == "OPL_FLEET_COCKPIT_IMAGE" { sub(/^[^=]*=/, ""); print; exit }' "$root/managed/.env")
@@ -202,7 +215,7 @@ else
   else
     version=0.1.38
   fi
-  printf '{"schemaVersion":1,"serverVersion":"%s","demo":false,"instanceId":"test-instance","capabilities":{"loadVisualState":true},"machines":[{}]}\n' "$version"
+  printf '{"schemaVersion":1,"serverVersion":"%s","demo":false,"instanceId":"test-instance","capabilities":{"loadVisualState":true},"machines":[]}\n' "$version"
 fi
 EOF
 
@@ -246,6 +259,7 @@ printf '%s\n' "$status" | jq -e \
       and .runtimeId == "opl-fleet-cockpit"
       and .compatibilityId == "ambient-ops"
       and .ok == true
+      and .health.machines == 0
       and .image.indexDigest == $digest
       and .image.digestVerified == true
       and .container.name == "opl-fleet-cockpit-gateway-1"
