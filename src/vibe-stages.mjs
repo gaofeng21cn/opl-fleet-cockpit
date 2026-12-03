@@ -15,7 +15,8 @@ export function nextVibeSkin(current) {
   return VIBE_SKINS[(index + 1) % VIBE_SKINS.length];
 }
 
-export function paintVibeStage(context, width, height, elapsed, visual, assets, palette) {
+export function paintVibeStage(context, width, height, elapsed, visual, assets, palette, hitTargets = null) {
+  if (Array.isArray(hitTargets)) hitTargets.length = 0;
   if (width <= 1 || height <= 1) return;
   context.save();
   context.clearRect(0, 0, width, height);
@@ -28,9 +29,9 @@ export function paintVibeStage(context, width, height, elapsed, visual, assets, 
   } else if (skin === "synth") {
     paintSynthSkin(context, width, height, elapsed, visual, palette);
   } else if (skin === "workbench") {
-    paintWorkbenchSkin(context, width, height, elapsed, visual, assets, palette);
+    paintWorkbenchSkin(context, width, height, elapsed, visual, assets, palette, hitTargets);
   } else {
-    paintHiveSkin(context, width, height, elapsed, visual, palette);
+    paintHiveSkin(context, width, height, elapsed, visual, palette, hitTargets);
   }
   context.restore();
 }
@@ -44,14 +45,45 @@ export function paintPetPedestal(context, width, height, elapsed, visual, palett
 
   const activity = clamp01(visual.activity);
   const stateColor = stateToneColor(visual.stateId, palette);
+  const localHour = Number.isFinite(Number(visual.localHour)) ? Number(visual.localHour) : 12;
+  const isNight = localHour >= 21 || localHour < 7;
+  const isTwilight = !isNight && (localHour >= 18 || localHour < 9);
   const cx = width * 0.5;
   const cy = height * 0.5;
-  const baseY = height * 0.77;
-  const radiusX = Math.min(width * 0.34, height * 0.48);
-  const radiusY = radiusX * 0.24;
+  const baseY = height * 0.8;
+  const radiusX = Math.min(width * 0.42, height * 0.56);
+  const radiusY = radiusX * 0.23;
 
-  drawSubtleGrid(context, width, height, 28, palette.grid, 0.38);
-  drawRadialGlow(context, cx, cy * 0.94, Math.min(width, height) * 0.54, stateColor, 0.16 + activity * 0.22);
+  drawSubtleGrid(context, width, height, 24, palette.grid, isNight ? 0.24 : 0.4);
+
+  if (isNight) {
+    // Cozy late-night desk-lamp cone + twinkling micro-starfield in upper sky
+    const lamp = context.createRadialGradient(cx, height * 0.08, 6, cx, cy * 0.92, Math.max(width, height) * 0.68);
+    lamp.addColorStop(0, hexAlpha(palette.warn, 0.16));
+    lamp.addColorStop(0.45, hexAlpha(stateColor, 0.12 + activity * 0.12));
+    lamp.addColorStop(1, "rgba(0,0,0,0)");
+    context.fillStyle = lamp;
+    context.fillRect(0, 0, width, height);
+
+    for (let i = 0; i < 20; i += 1) {
+      const sx = (((i * 0.6180339) % 1) * 0.9 + 0.05) * width;
+      const sy = (((i * 0.381966 + 0.17) % 1) * 0.48 + 0.06) * height;
+      const twinkle = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(elapsed / (900 + (i % 5) * 320) + i * 1.9));
+      context.fillStyle = i % 4 === 0 ? palette.warn : palette.text;
+      context.globalAlpha = twinkle * 0.52;
+      context.fillRect(Math.round(sx), Math.round(sy), i % 3 === 0 ? 2 : 1.5, i % 3 === 0 ? 2 : 1.5);
+    }
+    context.globalAlpha = 1;
+  } else if (isTwilight) {
+    const dusk = context.createLinearGradient(0, 0, 0, height * 0.78);
+    dusk.addColorStop(0, hexAlpha(palette.accent, 0.08));
+    dusk.addColorStop(0.65, hexAlpha(palette.warn, 0.09));
+    dusk.addColorStop(1, "rgba(0,0,0,0)");
+    context.fillStyle = dusk;
+    context.fillRect(0, 0, width, height * 0.78);
+  }
+
+  drawRadialGlow(context, cx, cy * 0.9, Math.min(width, height) * 0.58, stateColor, (isNight ? 0.14 : 0.18) + activity * 0.24);
 
   const ringCount = 3;
   for (let i = 0; i < ringCount; i += 1) {
@@ -102,29 +134,32 @@ export function paintPetPedestal(context, width, height, elapsed, visual, palett
   context.restore();
 }
 
-function paintHiveSkin(context, width, height, elapsed, visual, palette) {
+function paintHiveSkin(context, width, height, elapsed, visual, palette, hitTargets = null) {
   const activity = clamp01(visual.activity);
   const stateColor = stateToneColor(visual.stateId, palette);
-  const topSafe = Math.max(40, height * 0.14);
-  const bottomSafe = Math.max(34, height * 0.125);
+  const topSafe = Math.max(32, height * 0.105);
+  const bottomSafe = Math.max(28, height * 0.095);
   const safeH = Math.max(120, height - topSafe - bottomSafe);
+  const nodes = resolveHiveTargets(visual, palette);
+  const isTriad = nodes.length === 3;
   const cx = width * 0.5;
-  const cy = topSafe + safeH * 0.46;
+  const cy = topSafe + safeH * (isTriad ? 0.54 : 0.48);
   const minDim = Math.min(width, safeH);
   const pixel = Math.max(2, Math.round(minDim / 92));
 
-  drawSubtleGrid(context, width, height, Math.max(18, pixel * 8), palette.grid, 0.35);
-  drawRadialGlow(context, cx, cy, minDim * 0.68, stateColor, 0.15 + activity * 0.24);
+  drawSubtleGrid(context, width, height, Math.max(18, pixel * 8), palette.grid, 0.34);
+  drawRadialGlow(context, cx, cy, minDim * 0.72, stateColor, 0.16 + activity * 0.26);
 
-  const nodes = resolveHiveTargets(visual, palette);
-  const hubRadius = Math.max(24, Math.min(38, minDim * 0.155));
-  const nodeR = Math.max(15, Math.min(24, minDim * 0.095));
-  const orbitRx = Math.min(width * 0.33, safeH * 0.58 + 26);
-  const orbitRy = Math.min(safeH * 0.375, minDim * 0.37);
+  const hubRadius = Math.max(25, Math.min(34, minDim * 0.132));
+  const nodeR = Math.max(17, Math.min(22, minDim * 0.088));
+  const orbitRx = Math.min(width * 0.385, Math.max(hubRadius + nodeR + 34, width * 0.5 - nodeR - 18));
+  const orbitRy = isTriad
+    ? Math.min(106, cy - topSafe - nodeR - 9, (height - bottomSafe - cy - nodeR - 20) * 1.85)
+    : Math.max(hubRadius * 1.38 + nodeR + 22, Math.min(cy - topSafe - nodeR - 8, height - bottomSafe - cy - nodeR - 22));
 
   const nodePositions = nodes.map((node, index) => {
     const angle = -Math.PI / 2 + (index / Math.max(1, nodes.length)) * Math.PI * 2;
-    const bob = Math.sin(elapsed / 1400 + index * 1.4) * (1.0 + activity * 1.8);
+    const bob = Math.sin(elapsed / 1400 + index * 1.4) * (0.9 + activity * 1.5);
     return {
       ...node,
       x: cx + Math.cos(angle) * orbitRx,
@@ -132,6 +167,18 @@ function paintHiveSkin(context, width, height, elapsed, visual, palette) {
       angle,
     };
   });
+
+  if (Array.isArray(hitTargets)) {
+    if (visual.scope === "fleet") {
+      for (const n of nodePositions) {
+        if (n.machineId) {
+          hitTargets.push({ kind: "machine", machineId: n.machineId, name: n.label, x: n.x, y: n.y, r: nodeR + 14 });
+        }
+      }
+    } else {
+      hitTargets.push({ kind: "hub", name: "FLEET", x: cx, y: cy, r: hubRadius + 12 });
+    }
+  }
 
   // Curved bee flight corridors trimmed to node perimeters
   for (let i = 0; i < nodePositions.length; i += 1) {
@@ -225,13 +272,26 @@ function resolveHiveTargets(visual, palette) {
           : working
             ? (index % 2 === 0 ? palette.primary : palette.secondary)
             : palette.muted;
+      const harnesses = node.harnesses && typeof node.harnesses === "object"
+        ? Object.entries(node.harnesses)
+          .filter(([, m]) => (Number(m?.tps) || 0) > 0 || (Number(m?.activeSessions) || 0) > 0)
+          .sort((a, b) => (Number(b[1]?.tps) || 0) - (Number(a[1]?.tps) || 0))
+          .slice(0, 4)
+          .map(([key, metrics]) => ({
+            ...harnessPresentation(key),
+            tps: Number(metrics?.tps) || 0,
+            sessions: Number(metrics?.activeSessions) || 0,
+          }))
+        : [];
       return {
+        machineId: node.machineId || (String(node.id || "").startsWith("group-") ? null : node.id) || null,
         label: String(node.name || "Node"),
-        sub: node.tps > 0 ? compactNum(node.tps) : (node.status?.toUpperCase() || "IDLE"),
+        sub: node.tps > 0 ? compactNum(node.tps) : (node.sessions > 0 ? `${node.sessions} sess` : (node.status?.toUpperCase() || "IDLE")),
         color: tone,
         active: working,
         intensity: clamp01(node.intensity),
         sessions: Number(node.sessions) || 0,
+        satellites: harnesses,
       };
     });
   }
@@ -246,12 +306,14 @@ function resolveHiveTargets(visual, palette) {
       const tps = Number(metrics?.tps) || 0;
       const sessions = Number(metrics?.activeSessions) || 0;
       return {
+        machineId: null,
         label: meta.label,
-        sub: tps > 0 ? compactNum(tps) : `${sessions}s`,
+        sub: tps > 0 ? compactNum(tps) : `${sessions} sess`,
         color: meta.color,
         active: tps > 0 || sessions > 0,
         intensity: clamp01(Math.max(0.22, tps / totalTps)),
         sessions,
+        satellites: [],
       };
     });
   }
@@ -264,12 +326,14 @@ function resolveHiveTargets(visual, palette) {
   ];
   const active = clamp01(visual.activity) > 0.04;
   return channels.map((ch) => ({
+    machineId: null,
     label: ch.key,
     sub: ch.unit === "%" ? `${Math.round(ch.val)}%` : compactNum(ch.val),
     color: ch.color,
     active: active && ch.val > 0,
     intensity: active ? clamp01(0.25 + clamp01(visual.activity) * 0.75) : 0,
     sessions: 0,
+    satellites: [],
   }));
 }
 
@@ -278,9 +342,42 @@ function drawHiveNode(context, node, radius, elapsed, palette) {
   if (node.active) {
     drawRadialGlow(context, node.x, node.y, radius * 2.1, node.color, 0.16 + node.intensity * 0.22);
   }
+
+  // Dual-ring worker bee / harness satellites orbiting each machine node
+  const satellites = Array.isArray(node.satellites) ? node.satellites : [];
+  if (satellites.length > 0) {
+    const satOrbitR = radius + 6.5;
+    context.strokeStyle = palette.muted;
+    context.globalAlpha = 0.2;
+    context.lineWidth = 1;
+    context.setLineDash([2, 4]);
+    context.beginPath();
+    context.arc(node.x, node.y, satOrbitR, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+
+    const angularSpeed = 0.00055 + node.intensity * 0.0014;
+    for (let s = 0; s < satellites.length; s += 1) {
+      const sat = satellites[s];
+      const angle = elapsed * angularSpeed + (s / satellites.length) * Math.PI * 2 + node.angle;
+      const sx = node.x + Math.cos(angle) * satOrbitR;
+      const sy = node.y + Math.sin(angle) * satOrbitR;
+      context.fillStyle = sat.color;
+      context.globalAlpha = 0.34;
+      context.beginPath();
+      context.arc(sx, sy, 4.6, 0, Math.PI * 2);
+      context.fill();
+
+      context.globalAlpha = 0.96;
+      context.beginPath();
+      context.arc(sx, sy, 2.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
   context.fillStyle = palette.bg;
   context.strokeStyle = node.active ? node.color : palette.muted;
-  context.globalAlpha = node.active ? 0.96 : 0.5;
+  context.globalAlpha = node.active ? 0.96 : 0.55;
   context.lineWidth = node.active ? 1.8 : 1;
   drawHexPath(context, node.x, node.y, radius, Math.PI / 6);
   context.fill();
@@ -291,29 +388,31 @@ function drawHiveNode(context, node, radius, elapsed, palette) {
     context.strokeStyle = node.color;
     context.globalAlpha = 0.24 + pulse * 0.4;
     context.lineWidth = 1;
-    drawHexPath(context, node.x, node.y, radius + 3.5, Math.PI / 6);
+    drawHexPath(context, node.x, node.y, radius + 3.2, Math.PI / 6);
     context.stroke();
   }
 
-  // Crisp rate metric inside hex (never overflows borders)
-  context.globalAlpha = node.active ? 1 : 0.78;
+  // Crisp rate / session count inside hex (scaled so `2 sess` never clips)
+  const subText = String(node.sub || "");
+  const subScale = subText.length > 5 ? 0.38 : subText.length > 4 ? 0.43 : 0.52;
+  context.globalAlpha = node.active ? 1 : 0.82;
   context.fillStyle = node.active ? node.color : palette.muted;
-  context.font = `700 ${Math.max(10, Math.round(radius * 0.52))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  context.font = `700 ${Math.max(8.5, Math.round(radius * subScale))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillText(node.sub, node.x, node.y);
+  context.fillText(subText, node.x, node.y);
 
   // Full machine/harness name cleanly below hex on dark backdrop pill
-  const labelFontSize = Math.max(10, Math.round(radius * 0.48));
+  const labelFontSize = Math.max(10, Math.round(radius * 0.44));
   context.font = `700 ${labelFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   const textW = context.measureText(node.label).width;
   const pillW = textW + 10;
   const pillH = labelFontSize + 5;
-  const pillY = node.y + radius + 3.5;
-  context.globalAlpha = 0.84;
+  const pillY = node.y + radius + (satellites.length > 0 ? 5.5 : 3.5);
+  context.globalAlpha = 0.86;
   context.fillStyle = palette.bg;
   context.fillRect(Math.round(node.x - pillW * 0.5), Math.round(pillY), Math.round(pillW), Math.round(pillH));
-  context.globalAlpha = node.active ? 0.96 : 0.65;
+  context.globalAlpha = node.active ? 0.96 : 0.68;
   context.fillStyle = palette.text;
   context.textBaseline = "top";
   context.fillText(node.label, node.x, pillY + 2.5);
@@ -327,14 +426,26 @@ function drawCentralHive(context, cx, cy, radius, elapsed, visual, stateColor, p
 
   context.save();
   context.strokeStyle = palette.secondary;
-  context.globalAlpha = 0.28 + activity * 0.35;
+  context.globalAlpha = 0.3 + activity * 0.35;
   context.lineWidth = 1.5;
   context.beginPath();
-  context.arc(cx, cy, radius * 1.28, rotation, rotation + Math.PI * 1.25);
+  context.arc(cx, cy, radius * 1.24, rotation, rotation + Math.PI * 1.25);
   context.stroke();
   context.beginPath();
-  context.arc(cx, cy, radius * 1.28, rotation + Math.PI, rotation + Math.PI * 1.72);
+  context.arc(cx, cy, radius * 1.24, rotation + Math.PI, rotation + Math.PI * 1.72);
   context.stroke();
+
+  if (visual.overdrive) {
+    const overdriveRot = -elapsed * 0.0011;
+    context.strokeStyle = palette.warn;
+    context.globalAlpha = 0.42 + pulse * 0.42;
+    context.lineWidth = 1.6;
+    context.setLineDash([4, 5]);
+    context.beginPath();
+    context.arc(cx, cy, radius * 1.38, overdriveRot, overdriveRot + Math.PI * 1.55);
+    context.stroke();
+    context.setLineDash([]);
+  }
 
   // Opaque backdrop first so lines never bleed through center typography
   context.fillStyle = palette.bg;
@@ -356,14 +467,14 @@ function drawCentralHive(context, cx, cy, radius, elapsed, visual, stateColor, p
 
   context.globalAlpha = 1;
   context.fillStyle = palette.text;
-  context.font = `700 ${Math.max(11, Math.round(radius * 0.44))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  context.font = `700 ${Math.max(11, Math.round(radius * 0.42))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(compactNum(visual.tps), cx, cy - radius * 0.14);
 
   context.fillStyle = stateColor;
-  context.font = `700 ${Math.max(8.5, Math.round(radius * 0.26))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  context.fillText("TPS HIVE", cx, cy + radius * 0.28);
+  context.font = `700 ${Math.max(8.5, Math.round(radius * 0.25))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  context.fillText(visual.scope === "host" ? "HOST HIVE" : "TPS HIVE", cx, cy + radius * 0.28);
   context.restore();
 }
 
@@ -371,12 +482,12 @@ function paintReactorSkin(context, width, height, elapsed, visual, palette) {
   const activity = clamp01(visual.activity);
   const score = clamp01(visual.score);
   const stateColor = stateToneColor(visual.stateId, palette);
-  const topSafe = Math.max(40, height * 0.14);
-  const bottomSafe = Math.max(36, height * 0.13);
+  const topSafe = Math.max(30, height * 0.105);
+  const bottomSafe = Math.max(26, height * 0.092);
   const safeH = Math.max(120, height - topSafe - bottomSafe);
   const cx = width * 0.5;
-  const cy = topSafe + safeH * 0.47;
-  const outerR = Math.min(width * 0.36, safeH * 0.44);
+  const cy = topSafe + safeH * 0.48;
+  const outerR = Math.min(width * 0.42, safeH * 0.485);
 
   drawSubtleGrid(context, width, height, 26, palette.grid, 0.3);
   drawRadialGlow(context, cx, cy, outerR * 1.65, stateColor, 0.14 + activity * 0.26);
@@ -473,9 +584,9 @@ function paintSynthSkin(context, width, height, elapsed, visual, palette) {
   drawSubtleGrid(context, width, height, 22, palette.grid, 0.34);
   drawRadialGlow(context, width * 0.5, height * 0.6, width * 0.46, stateColor, 0.1 + activity * 0.2);
 
-  const padX = Math.max(12, width * 0.04);
-  const topY = Math.max(44, height * 0.18);
-  const baseY = height - Math.max(36, height * 0.14);
+  const padX = Math.max(8, width * 0.025);
+  const topY = Math.max(40, height * 0.14);
+  const baseY = height - Math.max(26, height * 0.095);
   const plotW = width - padX * 2;
   const plotH = Math.max(30, baseY - topY);
 
@@ -534,7 +645,7 @@ function paintSynthSkin(context, width, height, elapsed, visual, palette) {
   context.restore();
 }
 
-function paintWorkbenchSkin(context, width, height, elapsed, visual, assets, palette) {
+function paintWorkbenchSkin(context, width, height, elapsed, visual, assets, palette, hitTargets = null) {
   const activity = clamp01(visual.activity);
   const stateColor = stateToneColor(visual.stateId, palette);
   const pixel = Math.max(2, Math.round(Math.min(width, height) / 86));
@@ -543,13 +654,16 @@ function paintWorkbenchSkin(context, width, height, elapsed, visual, assets, pal
   drawRadialGlow(context, width * 0.25, height * 0.48, Math.min(width, height) * 0.62, stateColor, 0.16 + activity * 0.26);
 
   if (visual.scope === "fleet" && Array.isArray(visual.nodes) && visual.nodes.length > 0) {
-    paintFleetWorkbench(context, width, height, elapsed, visual, assets?.fleetWorkstation, pixel, palette);
+    paintFleetWorkbench(context, width, height, elapsed, visual, assets?.fleetWorkstation, pixel, palette, hitTargets);
     return;
   }
 
   const spriteSize = Math.round(Math.min(height * 1.25, width * 0.45));
   const spriteX = Math.round(Math.max(6, width * 0.02));
   const spriteY = Math.round((height - spriteSize) / 2 + Math.sin(elapsed / 1700) * (0.4 + activity * 0.9));
+  if (Array.isArray(hitTargets) && visual.scope === "host") {
+    hitTargets.push({ kind: "hub", name: "FLEET", x: spriteX + spriteSize * 0.5, y: spriteY + spriteSize * 0.5, r: spriteSize * 0.36 });
+  }
   const workstation = assets?.operatorWorkbench;
 
   if (workstation) {
@@ -605,27 +719,34 @@ function paintWorkbenchSkin(context, width, height, elapsed, visual, assets, pal
   context.fillRect(0, Math.round(height * 0.88), width, 1);
 }
 
-function paintFleetWorkbench(context, width, height, elapsed, visual, workstation, pixel, palette) {
+function paintFleetWorkbench(context, width, height, elapsed, visual, workstation, pixel, palette, hitTargets = null) {
   const nodes = visual.nodes.slice(0, 6);
   const cols = nodes.length <= 3 ? nodes.length : Math.ceil(nodes.length / 2);
   const rows = nodes.length <= 3 ? 1 : 2;
-  const topSafe = Math.max(42, height * 0.145);
-  const bottomSafe = Math.max(36, height * 0.13);
+  const topSafe = Math.max(34, height * 0.115);
+  const bottomSafe = Math.max(28, height * 0.1);
   const safeH = Math.max(120, height - topSafe - bottomSafe);
   const size = rows === 1
-    ? Math.min(86, safeH * 0.53, width * 0.19)
-    : Math.min(52, safeH * 0.31, width * 0.16);
+    ? Math.min(116, safeH * 0.58, width * 0.27)
+    : Math.min(56, safeH * 0.33, width * 0.17);
 
   const positions = nodes.map((node, index) => {
     const row = rows === 1 ? 0 : index < cols ? 0 : 1;
     const rowCount = rows === 1 ? nodes.length : row === 0 ? cols : nodes.length - cols;
     const col = row === 0 ? index : index - cols;
     return {
-      x: width * (0.09 + (col + 0.5) * 0.82 / Math.max(1, rowCount)),
-      y: topSafe + (rows === 1 ? safeH * 0.44 : row === 0 ? safeH * 0.26 : safeH * 0.72),
+      x: width * (0.075 + (col + 0.5) * 0.85 / Math.max(1, rowCount)),
+      y: topSafe + (rows === 1 ? safeH * 0.42 : row === 0 ? safeH * 0.26 : safeH * 0.72),
       node,
     };
   });
+
+  if (Array.isArray(hitTargets)) {
+    for (const pos of positions) {
+      const id = pos.node.machineId || (String(pos.node.id || "").startsWith("group-") ? null : pos.node.id);
+      if (id) hitTargets.push({ kind: "machine", machineId: id, name: pos.node.name, x: pos.x, y: pos.y, r: size * 0.62 });
+    }
+  }
 
   // Glowing links with moving work packets between workstations
   for (let i = 0; i < positions.length - 1; i += 1) {
@@ -663,26 +784,38 @@ function paintFleetWorkbench(context, width, height, elapsed, visual, workstatio
     context.globalAlpha = 0.88;
     context.fillRect(Math.round(x - size * 0.48), Math.round(y - size * 0.46), Math.round(size * 0.96), Math.round(size * 0.9));
     if (workstation) {
-      context.globalAlpha = node.status === "live" ? 0.95 : 0.42;
+      context.globalAlpha = node.status === "live" ? 0.96 : 0.68;
       context.imageSmoothingEnabled = false;
       context.drawImage(workstation, Math.round(x - size / 2), Math.round(y - size / 2), size, size);
     }
-    context.globalAlpha = 0.88;
+    context.globalAlpha = node.status === "live" ? 0.9 : 0.68;
     context.strokeStyle = tone;
     context.lineWidth = 1.4;
     context.strokeRect(Math.round(x - size * 0.48), Math.round(y - size * 0.46), Math.round(size * 0.96), Math.round(size * 0.9));
 
-    const nameSize = Math.max(10, Math.round(size * 0.125));
+    const nameSize = Math.max(10, Math.round(size * 0.118));
     context.globalAlpha = 0.96;
     context.fillStyle = palette.text;
     context.font = `700 ${nameSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     context.textAlign = "center";
     context.textBaseline = "top";
-    context.fillText(String(node.name || "Node"), x, y + size * 0.54);
+    context.fillText(String(node.name || "Node"), x, y + size * 0.53);
 
+    const subSize = Math.max(9.5, nameSize - 0.5);
     context.fillStyle = tone;
-    context.font = `700 ${Math.max(9.5, nameSize - 0.5)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-    context.fillText(node.tps > 0 ? `${compactNum(node.tps)} TPS` : (node.status?.toUpperCase() || "IDLE"), x, y + size * 0.54 + nameSize + 3);
+    context.font = `700 ${subSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    context.fillText(node.tps > 0 ? `${compactNum(node.tps)} TPS` : (node.status?.toUpperCase() || "IDLE"), x, y + size * 0.53 + nameSize + 3);
+
+    if (rows === 1) {
+      const barW = Math.round(size * 0.72);
+      const barY = Math.round(y + size * 0.53 + nameSize + subSize + 8);
+      context.fillStyle = palette.grid;
+      context.globalAlpha = 0.55;
+      context.fillRect(Math.round(x - barW * 0.5), barY, barW, 3);
+      context.fillStyle = tone;
+      context.globalAlpha = active ? 0.92 : 0.45;
+      context.fillRect(Math.round(x - barW * 0.5), barY, Math.max(3, Math.round(barW * Math.max(0.08, clamp01(node.intensity)))), 3);
+    }
     context.restore();
   }
 }

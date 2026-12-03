@@ -43,7 +43,7 @@ export const THEMES = Object.freeze({
       bg: "#0a0704",
       grid: "rgba(116, 78, 32, 0.3)",
       primary: "#ffb020",
-      secondary: "#67e8f9",
+      secondary: "#f5cb78",
       accent: "#ffd166",
       warn: "#fb923c",
       danger: "#ff4d5a",
