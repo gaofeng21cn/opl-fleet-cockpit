@@ -1,4 +1,12 @@
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-logo.png" />
+    <img src="assets/branding/opl-fleet-cockpit-logo.png" alt="OPL Fleet Cockpit 标志" width="132" />
+  </picture>
+</p>
+
+<p align="center">
   <a href="./README.md">English</a> | <strong>中文</strong>
 </p>
 
