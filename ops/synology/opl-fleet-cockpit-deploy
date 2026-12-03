@@ -249,39 +249,27 @@ verify_pulled_digest() {
 }
 
 wait_for_release() {
-  version=$1
+  expected_image=$1
   attempt=0
   health_file=$STATE_DIR/health.$$.json
-  status_file=$STATE_DIR/status.$$.json
 
   while [ "$attempt" -lt 45 ]; do
     attempt=$((attempt + 1))
-    # shellcheck disable=SC2016
-    if curl_local -fsS --max-time 4 http://127.0.0.1:8787/healthz > "$health_file" 2>/dev/null &&
-      curl_local -fsS --max-time 4 http://127.0.0.1:8787/api/v1/status > "$status_file" 2>/dev/null &&
-      "$JQ_BIN" -e '
-        .ok == true
-          and .mode == "live"
-          and .network == "live"
-          and .codex == "live"
-          and .machines >= 1
-      ' "$health_file" >/dev/null 2>&1 &&
-      "$JQ_BIN" -e \
-        --arg version "$version" '
-          .schemaVersion == 1
-            and .serverVersion == $version
-            and .demo == false
-            and (.instanceId | type == "string" and length > 0)
-            and (.capabilities.loadVisualState == true)
-            and (.machines | length >= 1)
-        ' "$status_file" >/dev/null 2>&1; then
-      rm -f "$health_file" "$status_file"
+    release_container=$(compose ps -q "$SERVICE_KEY") || release_container=
+    if [ -n "$release_container" ] &&
+      [ "$(docker_command inspect --format '{{.Config.Image}}' "$release_container")" = "$expected_image" ] &&
+      [ "$(docker_command inspect --format '{{.State.Running}}' "$release_container")" = true ] &&
+      [ "$(curl_local -sS --max-time 4 -o "$health_file" -w '%{http_code}' http://127.0.0.1:8787/healthz 2>/dev/null)" = 200 ]; then
+      if ! "$JQ_BIN" -e '.codex == "live" and .machines >= 1' "$health_file" >/dev/null 2>&1; then
+        log "info: Gateway is healthy and no live Agent telemetry is available yet"
+      fi
+      rm -f "$health_file"
       return 0
     fi
     sleep 2
   done
 
-  rm -f "$health_file" "$status_file"
+  rm -f "$health_file"
   return 1
 }
 
@@ -440,8 +428,8 @@ installation_status() {
   )
   public_status=$(
     curl_local -fsS --max-time 4 http://127.0.0.1:8787/api/v1/status |
-      "$JQ_BIN" -c '{schemaVersion, serverVersion, demo, machineCount: (.machines | length)}'
-  )
+      "$JQ_BIN" -ce '{schemaVersion, serverVersion, demo, machineCount: (.machines | length)}'
+  ) || public_status=null
 
   host_boot_epoch=$(awk '$1 == "btime" { print $2; exit }' "$PROC_STAT_FILE")
   printf '%s\n' "$host_boot_epoch" | grep -E '^[0-9]+$' >/dev/null ||
@@ -511,13 +499,6 @@ installation_status() {
               and $dataMount.destination == "/data"
               and $dataMount.readOnly == false
               and $health.ok == true
-              and $health.mode == "live"
-              and $health.network == "live"
-              and $health.codex == "live"
-              and $publicStatus.schemaVersion == 1
-              and $publicStatus.serverVersion == $configuredVersion
-              and $publicStatus.demo == false
-              and $publicStatus.machineCount >= 1
           ) as $ok
         | {
             schema: $schema,
@@ -589,7 +570,7 @@ deploy_release() {
   previous_image=$(current_image)
   [ "$previous_image" != "$image_ref" ] || {
     validate_compose "$image_ref"
-    wait_for_release "$version" || fail "requested release is configured but not healthy"
+    wait_for_release "$image_ref" || fail "requested release is configured but not healthy"
     log "$version is already deployed and healthy"
     return 0
   }
@@ -610,7 +591,7 @@ deploy_release() {
   compose pull
   stop_legacy_container_if_present
   compose up -d
-  wait_for_release "$version" || fail "release failed health or version verification"
+  wait_for_release "$image_ref" || fail "release failed health or version verification"
 
   if [ "$LEGACY_STOPPED" = true ] && [ -n "$LEGACY_CONTAINER_ID" ]; then
     docker_command rm "$LEGACY_CONTAINER_ID" >/dev/null

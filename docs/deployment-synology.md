@@ -91,9 +91,9 @@ sudo -n /usr/local/sbin/opl-fleet-cockpit-deploy deploy <version> <sha256:index-
 
 The deployer validates repository/version/digest, serializes with `flock`,
 verifies the pulled tag and digest, atomically updates only the image setting,
-checks Compose, and recreates without deleting volumes. It requires live
-health and versioned status and restores the previous configuration/service on
-failure. A same-host identity transition verifies the existing volume before
+checks Compose, and recreates without deleting volumes. It verifies that the expected image is running and `/healthz` returns HTTP 200.
+Missing live Agent telemetry is logged for information. Startup or health
+failure restores the previous configuration and service. A same-host identity transition verifies the existing volume before
 stopping the prior container and restores that container if acceptance fails.
 
 The command accepts neither arbitrary Docker operations nor `down -v`.

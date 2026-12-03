@@ -12,15 +12,6 @@ const OPL_FLEET_CAPABILITIES = new Set([
   "local_codex_telemetry",
   "host_dashboard",
 ]);
-const OPL_FLEET_FIELDS = new Set([
-  "schema",
-  "product",
-  "stableNodeID",
-  "agentVersion",
-  "modes",
-  "capabilities",
-  "authority",
-]);
 const ALLOWED_HARNESS_KEYS = new Set([
   "codex",
   "antigravity",
@@ -31,25 +22,6 @@ const ALLOWED_HARNESS_KEYS = new Set([
   "cromma_bees",
   "other",
 ]);
-const HARNESS_METRIC_FIELDS = new Set(["tps", "activeSessions", "requests"]);
-const SNAPSHOT_V3_FIELDS = new Set([
-  "schemaVersion",
-  "machineName",
-  "platform",
-  "generatedAt",
-  "status",
-  "error",
-  "oneMinute",
-  "fiveMinutes",
-  "activeSessions",
-  "cpuPercent",
-  "memoryPercent",
-  "network",
-  "pet",
-  "harnesses",
-  "oplFleet",
-]);
-
 export function normalizeSnapshot(machineId, payload, receivedAt = new Date()) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new TypeError("Snapshot payload must be an object");
@@ -90,12 +62,10 @@ function normalizeOplFleet(machineId, payload) {
   if (payload.schemaVersion !== 3) {
     throw new TypeError("oplFleet snapshots must use schemaVersion 3");
   }
-  assertKnownFields(payload, SNAPSHOT_V3_FIELDS, "Snapshot payload");
   const envelope = payload.oplFleet;
   if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
     throw new TypeError("oplFleet must be an object");
   }
-  assertKnownFields(envelope, OPL_FLEET_FIELDS, "oplFleet");
   if (envelope.schema !== OPL_FLEET_SCHEMA) {
     throw new TypeError("Unsupported oplFleet schema");
   }
@@ -125,13 +95,6 @@ function normalizeOplFleet(machineId, payload) {
     ),
     authority: OPL_FLEET_AUTHORITY,
   };
-}
-
-function assertKnownFields(value, allowed, label) {
-  const unknown = Object.keys(value).filter((key) => !allowed.has(key));
-  if (unknown.length) {
-    throw new TypeError(`${label} contains unknown fields: ${unknown.join(", ")}`);
-  }
 }
 
 function normalizeKnownList(value, allowed, label) {
@@ -196,14 +159,12 @@ function normalizeHarnesses(harnesses, strict = false) {
   const normalized = {};
   for (const [key, entry] of Object.entries(harnesses)) {
     if (!ALLOWED_HARNESS_KEYS.has(key)) {
-      if (strict) throw new TypeError(`harnesses contains an unsupported key: ${key}`);
       continue;
     }
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       if (strict) throw new TypeError(`harnesses.${key} must be an object`);
       continue;
     }
-    if (strict) assertKnownFields(entry, HARNESS_METRIC_FIELDS, `harnesses.${key}`);
     normalized[key] = {
       tps: Math.max(0, finite(entry.tps)),
       activeSessions: Math.max(0, Math.round(finite(entry.activeSessions))),
