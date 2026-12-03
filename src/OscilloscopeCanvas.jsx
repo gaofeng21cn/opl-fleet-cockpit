@@ -101,9 +101,9 @@ function drawOscilloscope(context, width, height, elapsed, state, paused) {
   context.fillStyle = state.bgColor;
   context.fillRect(0, 0, width, height);
 
-  const padTop = 28;
-  const padBottom = 20;
-  const plotRight = width - 8;
+  const padTop = 22;
+  const padBottom = 16;
+  const plotRight = width - 6;
   const plotH = Math.max(24, height - padTop - padBottom);
 
   // Half-pixel aligned hairline grid so horizontal & vertical rulings stay sharp at 2x
@@ -194,29 +194,29 @@ function drawOscilloscope(context, width, height, elapsed, state, paused) {
   context.stroke();
   context.setLineDash([]);
 
-  // Clear top-right scale header above padTop
+  // Clear top-right dual-scale peak header above padTop
   const scaleText = hasPrimary && hasOverlay
-    ? `WAN ${Math.ceil(primaryMax)} ${state.unit} · TPS ${compactScale(oMax)}`
+    ? `PEAK ${Math.ceil(primaryMax)} ${state.unit} · ${compactScale(oMax)} TPS`
     : hasPrimary
-      ? `SCALE ${Math.ceil(primaryMax)} ${state.unit}`
+      ? `PEAK ${Math.ceil(primaryMax)} ${state.unit}`
       : `PEAK ${compactScale(oMax)} TPS`;
-  context.fillStyle = hexAlpha(state.textColor, 0.8);
+  context.fillStyle = hexAlpha(state.textColor, 0.86);
   context.font = "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
   context.textAlign = "right";
   context.textBaseline = "top";
-  context.fillText(scaleText, width - 10, 7);
+  context.fillText(scaleText, width - 8, 5);
 
   // Readable bottom time ticks strictly below plot area
   context.fillStyle = state.mutedColor;
-  context.globalAlpha = 0.88;
+  context.globalAlpha = 0.9;
   context.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
   context.textBaseline = "bottom";
   context.textAlign = "left";
-  context.fillText("-60s", 8, height - 4);
+  context.fillText("-60s", 6, height - 3);
   context.textAlign = "center";
-  context.fillText("-30s", width * 0.5, height - 4);
+  context.fillText("-30s", width * 0.5, height - 3);
   context.textAlign = "right";
-  context.fillText("NOW", width - 8, height - 4);
+  context.fillText("NOW", width - 6, height - 3);
 
   context.restore();
 }

@@ -207,7 +207,10 @@ export class StatusStore {
     const activeSessions = Math.max(0, Number(sample?.activeSessions) || 0);
 
     if (dtSec > 0) {
-      this.dailyTelemetry.totalTokens += tps * dtSec;
+      const hour = localHourIndex(atDate, timeZone);
+      const bucketTokens = tps * dtSec;
+      this.dailyTelemetry.hourlyTokens[hour] = (this.dailyTelemetry.hourlyTokens[hour] || 0) + bucketTokens;
+      this.dailyTelemetry.totalTokens += bucketTokens;
       this.dailyTelemetry.cachedTokens += (cachedInput / 60) * dtSec;
       this.dailyTelemetry.reasoningTokens += (reasoningOutput / 60) * dtSec;
       this.dailyTelemetry.totalRequests += (requests / 60) * dtSec;
@@ -265,6 +268,7 @@ export class StatusStore {
       currentStreakSeconds: Math.round(source.currentStreakSeconds),
       longestStreakSeconds: Math.round(source.longestStreakSeconds),
       cacheSavingsPercent,
+      hourlyTokens: normalizeHourlyTokens(source.hourlyTokens).map((v) => Math.round(v)),
     };
   }
 }
@@ -283,7 +287,14 @@ function createEmptyDailyTelemetry(date) {
     longestStreakSeconds: 0,
     lastActiveAt: null,
     lastSampleAt: null,
+    hourlyTokens: Array.from({ length: 24 }, () => 0),
   };
+}
+
+function normalizeHourlyTokens(raw) {
+  return Array.from({ length: 24 }, (_, hour) => (
+    Array.isArray(raw) ? Math.max(0, Number(raw[hour]) || 0) : 0
+  ));
 }
 
 function normalizeDailyTelemetry(raw) {
@@ -301,7 +312,24 @@ function normalizeDailyTelemetry(raw) {
     longestStreakSeconds: Math.max(0, Number(raw.longestStreakSeconds) || 0),
     lastActiveAt: typeof raw.lastActiveAt === "string" ? raw.lastActiveAt : null,
     lastSampleAt: typeof raw.lastSampleAt === "string" ? raw.lastSampleAt : null,
+    hourlyTokens: normalizeHourlyTokens(raw.hourlyTokens),
   };
+}
+
+function localHourIndex(date, timeZone = "UTC") {
+  const safeDate = date instanceof Date && Number.isFinite(date.valueOf()) ? date : new Date();
+  try {
+    const raw = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      hour12: false,
+    }).format(safeDate);
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed)) return ((parsed % 24) + 24) % 24;
+  } catch {
+    // Fallback to UTC hour below
+  }
+  return safeDate.getUTCHours();
 }
 
 function localDateKey(date, timeZone = "UTC") {

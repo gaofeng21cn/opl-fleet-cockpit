@@ -194,6 +194,9 @@ test("integrates daily burn, peak TPS, streak, and date rollover without double-
     assert.equal(daily.activeSeconds, 10);
     assert.equal(daily.currentStreakSeconds, 10);
     assert.equal(daily.cacheSavingsPercent, 50);
+    assert.equal(daily.hourlyTokens.length, 24);
+    assert.equal(daily.hourlyTokens[23], 2000);
+    assert.equal(daily.hourlyTokens[0], 0);
 
     // Idle gap > 600s resets currentStreakSeconds while preserving longestStreakSeconds
     await store.recordDailySample({
@@ -206,11 +209,15 @@ test("integrates daily burn, peak TPS, streak, and date rollover without double-
     assert.equal(rolled.date, "2026-07-26");
     assert.equal(rolled.totalTokens, 0);
     assert.equal(rolled.peakOneMinuteTps, 50);
+    assert.equal(rolled.hourlyTokens.length, 24);
+    assert.equal(rolled.hourlyTokens[23], 0);
 
     await store.flush();
     const reloaded = new StatusStore(dataDir);
     await reloaded.load();
-    assert.equal(reloaded.getDailyTelemetry("Asia/Shanghai", new Date("2026-07-25T16:12:05.000Z")).peakOneMinuteTps, 50);
+    const reloadedDaily = reloaded.getDailyTelemetry("Asia/Shanghai", new Date("2026-07-25T16:12:05.000Z"));
+    assert.equal(reloadedDaily.peakOneMinuteTps, 50);
+    assert.equal(reloadedDaily.hourlyTokens.length, 24);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }

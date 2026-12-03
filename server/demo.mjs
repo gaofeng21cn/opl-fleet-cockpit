@@ -156,7 +156,18 @@ export function updateDemo(store, tick = Date.now(), timeZone = "Asia/Shanghai")
   });
 
   if (store.dailyTelemetry && store.dailyTelemetry.totalTokens === 0 && store.dailyTelemetry.peakOneMinuteTps === 0) {
-    const dateKey = store.getDailyTelemetry(timeZone, new Date(tick)).date;
+    const nowDate = new Date(tick);
+    const dateKey = store.getDailyTelemetry(timeZone, nowDate).date;
+    const currentHour = Number.parseInt(
+      new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hour12: false }).format(nowDate),
+      10,
+    ) % 24;
+    const hourlyTokens = Array.from({ length: 24 }, (_, hour) => {
+      if (hour > currentHour) return 0;
+      const workdayBoost = hour >= 9 && hour <= 22 ? 1 : 0.28;
+      const wave = 0.45 + 0.55 * Math.abs(Math.sin((hour + 1) * 0.72));
+      return Math.round(1_250_000 * workdayBoost * wave);
+    });
     store.dailyTelemetry = {
       ...store.dailyTelemetry,
       date: dateKey,
@@ -169,8 +180,9 @@ export function updateDemo(store, tick = Date.now(), timeZone = "Asia/Shanghai")
       activeSeconds: 11_400,
       currentStreakSeconds: 2_340,
       longestStreakSeconds: 5_400,
-      lastActiveAt: new Date(tick).toISOString(),
+      lastActiveAt: nowDate.toISOString(),
       lastSampleAt: new Date(tick - 1_000).toISOString(),
+      hourlyTokens,
     };
   }
   store.recordDailySample({
