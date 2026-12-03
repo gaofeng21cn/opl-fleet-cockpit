@@ -1218,7 +1218,7 @@ function drawSubtleGrid(context, width, height, step, color, alpha = 0.4) {
   context.fillStyle = color;
   context.globalAlpha = alpha;
   for (let x = step; x < width; x += step) context.fillRect(Math.round(x), 0, 1, height);
-  for (let y = step; y < height; y += step) context.fillRect(Math.round(y), width, 1);
+  for (let y = step; y < height; y += step) context.fillRect(0, Math.round(y), width, 1);
   context.restore();
 }
 
