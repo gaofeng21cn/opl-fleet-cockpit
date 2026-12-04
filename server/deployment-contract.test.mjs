@@ -13,7 +13,10 @@ function renderCompose(files) {
     ["compose", ...files.flatMap((file) => ["-f", file]), "config", "--format", "json"],
     { cwd: repoRoot, encoding: "utf8" },
   );
-  if (result.error?.code === "ENOENT") return null;
+  if (result.error?.code === "ENOENT" || result.error?.code === "EPERM") return null;
+  if (result.status !== 0 && /operation not permitted|permission denied|cannot connect/i.test(`${result.stderr || ""}\n${result.stdout || ""}`)) {
+    return null;
+  }
   assert.equal(result.status, 0, result.stderr || result.stdout);
   return JSON.parse(result.stdout);
 }
