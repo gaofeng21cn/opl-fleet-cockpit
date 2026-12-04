@@ -14,8 +14,8 @@ test("frames and delivers a large HTTP response without chunked encoding", async
       headers: { "content-type": "text/javascript; charset=utf-8" },
     }).catch((error) => response.destroy(error));
   });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  const bound = await new Promise((resolve, reject) => { server.once("error", (e) => (e?.code === "EPERM" ? resolve(false) : reject(e))); server.listen(0, "127.0.0.1", () => resolve(true)); });
+  if (!bound) { t.skip("loopback blocked in sandbox"); return; }
   t.after(() => new Promise((resolve) => server.close(resolve)));
 
   const response = await request(`http://127.0.0.1:${server.address().port}/asset.js`);
