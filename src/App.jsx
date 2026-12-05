@@ -308,9 +308,38 @@ function useStatus(statusEndpoint = "/api/v1/status") {
     let stopped = false;
     let pollTimer = null;
     let sseReconnectTimer = null;
+    let sseWatchdogTimer = null;
     let eventSource = null;
     const eventsUrl = eventsEndpointForStatus(statusEndpoint);
     const supportsSse = Boolean(eventsUrl) && typeof EventSource === "function";
+    const SSE_WATCHDOG_MS = 40_000;
+
+    const clearWatchdog = () => {
+      if (sseWatchdogTimer) {
+        clearTimeout(sseWatchdogTimer);
+        sseWatchdogTimer = null;
+      }
+    };
+
+    const armWatchdog = () => {
+      clearWatchdog();
+      if (stopped || !eventSource) return;
+      sseWatchdogTimer = setTimeout(() => {
+        sseWatchdogTimer = null;
+        if (stopped || !eventSource) return;
+        eventSource.close();
+        eventSource = null;
+        setTransport("poll");
+        setConnection(connectionAfterFailure(lastSuccessAt.current, Date.now(), CONNECTION_STALE_GRACE_MS));
+        schedulePoll(250);
+        if (!sseReconnectTimer) {
+          sseReconnectTimer = setTimeout(() => {
+            sseReconnectTimer = null;
+            connectSse();
+          }, 5_000);
+        }
+      }, SSE_WATCHDOG_MS);
+    };
 
     const schedulePoll = (delayMs) => {
       if (stopped || pollTimer) return;
@@ -343,14 +372,20 @@ function useStatus(statusEndpoint = "/api/v1/status") {
         eventSource = new EventSource(eventsUrl);
         eventSource.addEventListener("status", (event) => {
           if (stopped) return;
+          armWatchdog();
           try {
             const payload = JSON.parse(event.data);
             applyIncoming(payload, "sse", 0);
           } catch { /* ignore malformed frame */ }
         });
+        eventSource.addEventListener("ping", () => {
+          if (stopped) return;
+          armWatchdog();
+        });
         eventSource.onopen = () => {
           if (stopped) return;
           setTransport("sse");
+          armWatchdog();
           if (pollTimer) {
             clearTimeout(pollTimer);
             pollTimer = null;
@@ -358,6 +393,7 @@ function useStatus(statusEndpoint = "/api/v1/status") {
         };
         eventSource.onerror = () => {
           if (stopped) return;
+          clearWatchdog();
           eventSource?.close();
           eventSource = null;
           setTransport("poll");
@@ -371,6 +407,7 @@ function useStatus(statusEndpoint = "/api/v1/status") {
           }
         };
       } catch {
+        clearWatchdog();
         eventSource = null;
         schedulePoll(50);
       }
@@ -385,6 +422,7 @@ function useStatus(statusEndpoint = "/api/v1/status") {
 
     return () => {
       stopped = true;
+      clearWatchdog();
       if (pollTimer) clearTimeout(pollTimer);
       if (sseReconnectTimer) clearTimeout(sseReconnectTimer);
       eventSource?.close();
