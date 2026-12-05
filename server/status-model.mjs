@@ -1,3 +1,12 @@
+import {
+  DEFAULT_V2_PET_HASH,
+  DEFAULT_V2_PET_ID,
+  DEFAULT_V2_PET_URL,
+  LEGACY_PET_HASH,
+  LEGACY_PET_ID,
+  LEGACY_PET_URL,
+} from "./pet-assets.mjs";
+
 const finite = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 const PET_STATES = new Set(["idle", "running", "waiting", "review", "failed"]);
 const OPL_FLEET_SCHEMA = "opl_fleet_agent_telemetry.v1";
@@ -22,6 +31,15 @@ const ALLOWED_HARNESS_KEYS = new Set([
   "cromma_bees",
   "other",
 ]);
+
+export const DEFAULT_FLEET_COMPANION = Object.freeze({
+  id: DEFAULT_V2_PET_ID,
+  displayName: "Ledger Owl",
+  spriteVersionNumber: 2,
+  assetHash: DEFAULT_V2_PET_HASH,
+  assetUrl: DEFAULT_V2_PET_URL,
+});
+
 export function normalizeSnapshot(machineId, payload, receivedAt = new Date()) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new TypeError("Snapshot payload must be an object");
@@ -218,6 +236,58 @@ function normalizePet(pet, generatedAt) {
   };
 }
 
+export function effectiveSnapshotTps(snapshot) {
+  const direct = Math.max(0, finite(snapshot?.oneMinute?.tps));
+  if (!snapshot?.harnesses || typeof snapshot.harnesses !== "object") return direct;
+  let harnessSum = 0;
+  for (const entry of Object.values(snapshot.harnesses)) {
+    harnessSum += Math.max(0, finite(entry?.tps));
+  }
+  return Math.max(direct, harnessSum);
+}
+
+export function effectiveSnapshotSessions(snapshot) {
+  const direct = Math.max(0, Math.round(finite(snapshot?.activeSessions)));
+  if (!snapshot?.harnesses || typeof snapshot.harnesses !== "object") return direct;
+  let harnessSum = 0;
+  for (const entry of Object.values(snapshot.harnesses)) {
+    harnessSum += Math.max(0, Math.round(finite(entry?.activeSessions)));
+  }
+  return Math.max(direct, harnessSum);
+}
+
+function bundledPetUrlFallback(pet) {
+  if (!pet) return null;
+  if (
+    pet.id === DEFAULT_V2_PET_ID
+    && (pet.assetHash === DEFAULT_V2_PET_HASH || (Number(pet.spriteVersionNumber) === 2 && !pet.assetHash))
+  ) {
+    return DEFAULT_V2_PET_URL;
+  }
+  if (pet.id === LEGACY_PET_ID && (!pet.assetHash || pet.assetHash === LEGACY_PET_HASH)) {
+    return LEGACY_PET_URL;
+  }
+  return null;
+}
+
+function isLegacyDefaultPet(pet) {
+  return Boolean(
+    pet
+    && pet.id === LEGACY_PET_ID
+    && Number(pet.spriteVersionNumber) === 1
+    && (!pet.assetHash || pet.assetHash === LEGACY_PET_HASH),
+  );
+}
+
+function deriveHostPetState(snapshot, status) {
+  if (status === "error") return "failed";
+  if (status === "stale") return "waiting";
+  const tps = effectiveSnapshotTps(snapshot);
+  const sessions = effectiveSnapshotSessions(snapshot);
+  const requests = Math.max(0, Math.round(finite(snapshot?.oneMinute?.requests)));
+  return tps > 0 && (sessions > 0 || requests > 0) ? "running" : "idle";
+}
+
 export function freshness(snapshot, now, liveAfterSeconds, staleAfterSeconds) {
   if (snapshot.reportedStatus === "error") return { status: "error", ageSeconds: age(snapshot, now) };
   const ageSeconds = age(snapshot, now);
@@ -243,21 +313,52 @@ export function buildDashboard({
   const now = options.now || new Date();
   const liveAfterSeconds = options.liveAfterSeconds || 30;
   const staleAfterSeconds = options.staleAfterSeconds || 300;
+  const equipFleetCompanions = options.equipFleetCompanions !== false;
+  const upgradeLegacyCompanions = Boolean(options.upgradeLegacyCompanions);
+
   const renderedMachines = [...machines.values()].map((snapshot) => {
     const current = freshness(snapshot, now, liveAfterSeconds, staleAfterSeconds);
     const totalInput = snapshot.oneMinute.inputTokens;
     const cachePercent = totalInput > 0
       ? Math.round((snapshot.oneMinute.cachedInputTokens / totalInput) * 100)
       : 0;
-    const pet = snapshot.pet
-      ? {
+
+    let pet = null;
+    if (snapshot.pet) {
+      const projectedState = current.status === "live"
+        ? snapshot.pet.state
+        : current.status === "stale" ? "waiting" : "failed";
+      // Strictly preserve every computer's own species & custom pet (e.g. Rabbit, Fox, custom Owl).
+      // Only upgrade the exact factory-bundled v1 Ledger Owl hash to the v2 Ledger Owl sheet.
+      if (upgradeLegacyCompanions && isLegacyDefaultPet(snapshot.pet)) {
+        pet = {
           ...snapshot.pet,
-          assetUrl: options.petAssetUrl?.(snapshot.pet) || null,
-          state: current.status === "live"
-            ? snapshot.pet.state
-            : current.status === "stale" ? "waiting" : "failed",
-        }
-      : null;
+          id: DEFAULT_FLEET_COMPANION.id,
+          displayName: snapshot.pet.displayName || DEFAULT_FLEET_COMPANION.displayName,
+          spriteVersionNumber: DEFAULT_FLEET_COMPANION.spriteVersionNumber,
+          assetHash: DEFAULT_FLEET_COMPANION.assetHash,
+          assetUrl: DEFAULT_FLEET_COMPANION.assetUrl,
+          state: projectedState,
+        };
+      } else {
+        pet = {
+          ...snapshot.pet,
+          assetUrl: options.petAssetUrl?.(snapshot.pet) || bundledPetUrlFallback(snapshot.pet),
+          state: projectedState,
+        };
+      }
+    } else if (equipFleetCompanions) {
+      pet = {
+        id: DEFAULT_FLEET_COMPANION.id,
+        displayName: DEFAULT_FLEET_COMPANION.displayName,
+        spriteVersionNumber: DEFAULT_FLEET_COMPANION.spriteVersionNumber,
+        assetHash: DEFAULT_FLEET_COMPANION.assetHash,
+        assetUrl: DEFAULT_FLEET_COMPANION.assetUrl,
+        state: deriveHostPetState(snapshot, current.status),
+        stateSince: snapshot.generatedAt,
+      };
+    }
+
     const hostNetworkHistory = historyForMachine(machineNetworkHistory, snapshot.machineId);
     const hostNetwork = snapshot.network
       ? { ...networkFreshness(snapshot.network, now, liveAfterSeconds, staleAfterSeconds), history: hostNetworkHistory }
@@ -272,7 +373,7 @@ export function buildDashboard({
     };
   })
     .filter((machine) => machine.ageSeconds <= staleAfterSeconds)
-    .sort((a, b) => b.oneMinute.tps - a.oneMinute.tps);
+    .sort((a, b) => effectiveSnapshotTps(b) - effectiveSnapshotTps(a));
 
   const aggregateMachines = renderedMachines.filter((machine) => machine.status === "live");
   let oneMinuteTps = 0;
@@ -327,7 +428,7 @@ export function buildDashboard({
 
   const liveMachines = renderedMachines.filter((machine) => machine.status === "live").length;
   const workingMachines = aggregateMachines.filter((machine) => (
-    Number(machine.oneMinute?.tps || 0) > 0 || Number(machine.activeSessions || 0) > 0
+    effectiveSnapshotTps(machine) > 0 || effectiveSnapshotSessions(machine) > 0
   )).length;
   const staleMachines = renderedMachines.filter((machine) => machine.status === "stale").length;
   const codexStatus = liveMachines > 0 ? "live" : staleMachines > 0 ? "stale" : "error";

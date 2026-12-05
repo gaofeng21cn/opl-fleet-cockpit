@@ -96,11 +96,14 @@ once and sign snapshots with per-device keys.
 
 The Gateway ships the server and browser displays in one container, streaming live
 updates over SSE (`/api/v1/events`) with five desk-display views (`Vibe` with
-`Hive`/`Reactor`/`Synth`/`Workbench` stages, `Pulse` dual-channel oscilloscope,
-`Machines`, holographic `Pet`, and standby `Chrono` clock/arena) plus switchable
-color themes. Android and iOS can discover either the Gateway (Fleet) or a single
-LAN Agent (Direct). Direct mode needs no Gateway. Prometheus and Home Assistant
-are downstream consumers.
+`Hive`/`Piglets`/`Fleet`/`Reactor`/`Synth`/`Workbench` stages, `Pulse` dual-channel
+oscilloscope, `Machines`, per-host species-aware multi-act `Pet`, and standby `Chrono`
+clock/arena) plus switchable color themes. Every computer preserves its own configured
+pet identity (`v1` 9-row or `v2` 11-row) with upgraded smooth multi-station choreography,
+while only unconfigured headless hosts receive the built-in default companion.
+Android and iOS can discover either the Gateway (Fleet) or a single LAN Agent
+(Direct). Direct mode needs no Gateway. Prometheus and Home Assistant are
+downstream consumers.
 
 ## Install
 

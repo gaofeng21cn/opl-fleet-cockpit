@@ -92,7 +92,7 @@ Gateway 拥有遥测聚合、持久化、发现和展示；Fleet registry、poli
 提示词、回复、session 标识、仓库路径及凭据不属于遥测合同。桌面上报端完成一次设备批准后，
 使用各自密钥签名快照。
 
-Gateway 容器包含服务端和浏览器显示端，支持通过 SSE（`/api/v1/events`）实时推送状态，并提供五大桌面仪视图（含 `Hive`/`Reactor`/`Synth`/`Workbench` 多皮肤 `Vibe` 舞台、双通道 `Pulse` 示波器、`Machines`、全息 `Pet` 与待机 `Chrono` 时钟/统计墙）及多套配色主题。Android 与 iOS 均可发现 Gateway（Fleet）或单台局域网 Agent（Direct）；Direct 不需要 Gateway。Prometheus 和 Home Assistant 是下游消费者。
+Gateway 容器包含服务端和浏览器显示端，支持通过 SSE（`/api/v1/events`）实时推送状态，并提供五大桌面仪视图（含 `Hive`/`Piglets`/`Fleet`/`Reactor`/`Synth`/`Workbench` 六皮肤 `Vibe` 舞台、双通道 `Pulse` 示波器、`Machines`、保留各节点专属物种身份的物种感知多幕 `Pet` 伴侣与待机 `Chrono` 时钟/统计墙）及多套配色主题；每台电脑各自的伴侣宠物（含 `v1` 9 行与 `v2` 11 行图集）均保留独立形象并驱动全状态流畅编排，仅未配置本地宠物的无头节点自动配备内置默认伴侣。Android 与 iOS 均可发现 Gateway（Fleet）或单台局域网 Agent（Direct）；Direct 不需要 Gateway。Prometheus 和 Home Assistant 是下游消费者。
 
 ## 安装入口
 

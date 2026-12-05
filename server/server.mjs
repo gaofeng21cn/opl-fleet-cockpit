@@ -159,8 +159,27 @@ const haBridge = new HomeAssistantBridge({
   timeoutMs: config.haTimeoutMs,
 });
 
-function dashboard() {
-  return {
+const SNAPSHOT_MEMO_WINDOW_MS = 250;
+let snapshotMemoKey = "";
+let cachedDashboard = null;
+let cachedPublicStatus = null;
+let cachedPublicJson = "";
+
+function invalidateSnapshotMemo() {
+  snapshotMemoKey = "";
+  cachedDashboard = null;
+  cachedPublicStatus = null;
+  cachedPublicJson = "";
+}
+
+function ensureSnapshotMemo() {
+  const bucket = Math.floor(Date.now() / SNAPSHOT_MEMO_WINDOW_MS);
+  const key = `${store.revision}:${bucket}`;
+  if (key === snapshotMemoKey && cachedDashboard && cachedPublicStatus) {
+    return;
+  }
+  snapshotMemoKey = key;
+  cachedDashboard = {
     site: { name: config.siteName, timeZone: config.displayTimeZone },
     ...buildDashboard({
       machines: store.machines,
@@ -173,16 +192,34 @@ function dashboard() {
       demo: config.demo,
     }, {
       ...config,
+      equipFleetCompanions: true,
+      upgradeLegacyCompanions: true,
       petAssetUrl: (pet) => petAssetUrl(pet, petAssets),
     }),
   };
-}
-
-function publicStatusSnapshot() {
-  return buildPublicStatus(dashboard(), {
+  cachedPublicStatus = buildPublicStatus(cachedDashboard, {
     instanceId,
     serverVersion: packageMetadata.version,
   });
+  cachedPublicJson = "";
+}
+
+function dashboard() {
+  ensureSnapshotMemo();
+  return cachedDashboard;
+}
+
+function publicStatusSnapshot() {
+  ensureSnapshotMemo();
+  return cachedPublicStatus;
+}
+
+function publicStatusJson() {
+  ensureSnapshotMemo();
+  if (!cachedPublicJson) {
+    cachedPublicJson = JSON.stringify(cachedPublicStatus);
+  }
+  return cachedPublicJson;
 }
 
 const sseClients = new Set();
@@ -196,7 +233,7 @@ function flushSseBroadcast() {
   }
   if (shuttingDown || sseClients.size === 0) return;
   lastSseBroadcastAt = Date.now();
-  const payload = `event: status\ndata: ${JSON.stringify(publicStatusSnapshot())}\n\n`;
+  const payload = `event: status\ndata: ${publicStatusJson()}\n\n`;
   for (const client of [...sseClients]) {
     if (client.writableEnded || client.destroyed) {
       sseClients.delete(client);
@@ -401,7 +438,7 @@ const server = createServer(async (request, response) => {
       request.on("close", cleanup);
       response.on("close", cleanup);
       response.on("error", cleanup);
-      response.write(`event: status\ndata: ${JSON.stringify(publicStatusSnapshot())}\n\n`);
+      response.write(`event: status\ndata: ${publicStatusJson()}\n\n`);
       return;
     }
     if (["GET", "HEAD"].includes(request.method) && url.pathname === UI_REVISION_PATH) {
@@ -547,6 +584,8 @@ const server = createServer(async (request, response) => {
       const stored = await petAssets.put(hash, body, {
         spriteVersionNumber: store.machines.get(machineId).pet.spriteVersionNumber,
       });
+      invalidateSnapshotMemo();
+      scheduleSseBroadcast();
       const location = `/api/v1/pets/${hash}.webp`;
       if (!stored.created) {
         response.writeHead(204, { ...responseHeaders("image/webp"), location, etag: `"${hash}"` });
@@ -562,7 +601,7 @@ const server = createServer(async (request, response) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return await json(response, 405, { error: "Method not allowed" });
     }
-    return await serveApp(url.pathname, response, request.method === "HEAD");
+    return await serveApp(url.pathname, request, response, request.method === "HEAD");
   } catch (error) {
     const statusCode = error.statusCode || 500;
     if (statusCode >= 500) console.error(error);
@@ -702,24 +741,36 @@ async function readJsonBody(request, limit) {
   return { raw, value: parsed };
 }
 
-async function serveApp(pathname, response, headOnly) {
+async function serveApp(pathname, request, response, headOnly) {
   const requested = pathname === "/" || pathname.startsWith("/display/") ? "index.html" : pathname.slice(1);
   const relative = normalize(requested).replace(/^(\.\.(\/|\\|$))+/, "");
   let path = join(dist, relative);
+  let fileStat;
   try {
-    if (!(await stat(path)).isFile()) throw new Error("not a file");
+    fileStat = await stat(path);
+    if (!fileStat.isFile()) throw new Error("not a file");
   } catch {
     path = join(dist, "index.html");
+    fileStat = await stat(path);
+  }
+  const ext = extname(path);
+  const isHtml = ext === ".html";
+  const etag = `W/"${fileStat.size.toString(16)}-${Math.trunc(fileStat.mtimeMs).toString(16)}"`;
+  const headers = {
+    "content-type": contentTypes.get(ext) || "application/octet-stream",
+    "cache-control": isHtml ? "no-cache" : "public, max-age=31536000, immutable",
+    etag,
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "SAMEORIGIN",
+  };
+  if (request.headers["if-none-match"] === etag) {
+    response.writeHead(304, headers);
+    return response.end();
   }
   const body = await readFile(path);
   return sendBody(response, 200, body, {
-    headers: {
-      "content-type": contentTypes.get(extname(path)) || "application/octet-stream",
-      "cache-control": extname(path) === ".html" ? "no-store" : "public, max-age=31536000, immutable",
-      "referrer-policy": "no-referrer",
-      "x-content-type-options": "nosniff",
-      "x-frame-options": "SAMEORIGIN",
-    },
+    headers,
     headOnly,
   });
 }

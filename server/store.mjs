@@ -7,6 +7,8 @@ import {
 } from "../src/status-history.mjs";
 
 const STREAK_IDLE_GAP_SECONDS = 600;
+const HOUR_FORMATTERS = new Map();
+const DATE_FORMATTERS = new Map();
 
 export class StatusStore {
   constructor(dataDir, { networkPersistIntervalMs = 5000, persistIntervalMs = 0 } = {}) {
@@ -21,10 +23,15 @@ export class StatusStore {
     this.dailyTelemetry = createEmptyDailyTelemetry(localDateKey(new Date(), "UTC"));
     this.persistChain = Promise.resolve();
     this.persistSequence = 0;
+    this.revision = 0;
     this.persistIntervalMs = Math.max(0, Number(persistIntervalMs) || 0);
     this.networkPersistIntervalMs = Math.max(1, Number(networkPersistIntervalMs) || 5000);
     this.persistTimer = null;
     this.dirty = false;
+  }
+
+  bumpRevision() {
+    this.revision = (this.revision + 1) >>> 0;
   }
 
   async load() {
@@ -50,6 +57,7 @@ export class StatusStore {
       if (saved.dailyTelemetry && typeof saved.dailyTelemetry === "object") {
         this.dailyTelemetry = normalizeDailyTelemetry(saved.dailyTelemetry);
       }
+      this.bumpRevision();
     } catch (error) {
       if (error.code !== "ENOENT") console.warn("Unable to load persisted state:", error.message);
     }
@@ -59,6 +67,7 @@ export class StatusStore {
     const isNewMachine = !this.machines.has(snapshot.machineId);
     this.machines.set(snapshot.machineId, snapshot);
     this.recordMachineHistory(snapshot);
+    this.bumpRevision();
     return isNewMachine ? this.persist() : this.requestPersist();
   }
 
@@ -66,6 +75,7 @@ export class StatusStore {
     if (!this.machines.delete(machineId)) return false;
     this.machineHistory.delete(machineId);
     this.machineNetworkHistory.delete(machineId);
+    this.bumpRevision();
     await this.persist();
     return true;
   }
@@ -82,7 +92,10 @@ export class StatusStore {
         removed.push(machineId);
       }
     }
-    if (removed.length) await this.persist();
+    if (removed.length) {
+      this.bumpRevision();
+      await this.persist();
+    }
     return removed;
   }
 
@@ -96,6 +109,7 @@ export class StatusStore {
       });
       this.networkHistory = this.networkHistory.slice(-300);
     }
+    this.bumpRevision();
     this.dirty = true;
     this.schedulePersist(this.persistIntervalMs || this.networkPersistIntervalMs);
     return this.persistChain;
@@ -155,11 +169,18 @@ export class StatusStore {
   }
 
   recordMachineHistory(snapshot) {
+    const directTps = Math.max(0, Number(snapshot.oneMinute?.tps) || 0);
+    let harnessSum = 0;
+    if (snapshot.harnesses && typeof snapshot.harnesses === "object") {
+      for (const entry of Object.values(snapshot.harnesses)) {
+        harnessSum += Math.max(0, Number(entry?.tps) || 0);
+      }
+    }
     const history = appendHistorySample(
       this.machineHistory.get(snapshot.machineId),
       {
         at: snapshot.generatedAt,
-        tps: snapshot.oneMinute?.tps,
+        tps: Math.max(directTps, harnessSum),
       },
     );
     this.machineHistory.set(snapshot.machineId, history);
@@ -178,6 +199,7 @@ export class StatusStore {
 
   recordFleetHistory(sample) {
     this.fleetHistory = appendHistorySample(this.fleetHistory, sample, { sampleIntervalMs: 10_000 });
+    this.bumpRevision();
     return this.requestPersist();
   }
 
@@ -241,6 +263,7 @@ export class StatusStore {
     }
 
     this.dailyTelemetry.lastSampleAt = atIso;
+    this.bumpRevision();
     return this.requestPersist();
   }
 
@@ -316,14 +339,39 @@ function normalizeDailyTelemetry(raw) {
   };
 }
 
-function localHourIndex(date, timeZone = "UTC") {
-  const safeDate = date instanceof Date && Number.isFinite(date.valueOf()) ? date : new Date();
-  try {
-    const raw = new Intl.DateTimeFormat("en-GB", {
+function getHourFormatter(timeZone) {
+  let fmt = HOUR_FORMATTERS.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-GB", {
       timeZone,
       hour: "2-digit",
       hour12: false,
-    }).format(safeDate);
+    });
+    if (HOUR_FORMATTERS.size >= 16) HOUR_FORMATTERS.clear();
+    HOUR_FORMATTERS.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+function getDateFormatter(timeZone) {
+  let fmt = DATE_FORMATTERS.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    if (DATE_FORMATTERS.size >= 16) DATE_FORMATTERS.clear();
+    DATE_FORMATTERS.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+function localHourIndex(date, timeZone = "UTC") {
+  const safeDate = date instanceof Date && Number.isFinite(date.valueOf()) ? date : new Date();
+  try {
+    const raw = getHourFormatter(timeZone).format(safeDate);
     const parsed = Number.parseInt(raw, 10);
     if (Number.isFinite(parsed)) return ((parsed % 24) + 24) % 24;
   } catch {
@@ -335,12 +383,7 @@ function localHourIndex(date, timeZone = "UTC") {
 function localDateKey(date, timeZone = "UTC") {
   const safeDate = date instanceof Date && Number.isFinite(date.valueOf()) ? date : new Date();
   try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(safeDate);
+    return getDateFormatter(timeZone).format(safeDate);
   } catch {
     return safeDate.toISOString().slice(0, 10);
   }

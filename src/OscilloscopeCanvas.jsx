@@ -3,6 +3,8 @@ import { downsampleOscilloscopeSeries, smoothTrafficValues, trafficScale } from 
 
 export { downsampleOscilloscopeSeries };
 
+const HEX_RGB_CACHE = new Map();
+
 export function OscilloscopeCanvas({
   primaryValues = [],
   secondaryValues = [],
@@ -23,6 +25,10 @@ export function OscilloscopeCanvas({
 }) {
   const canvasRef = useRef(null);
   const stateRef = useRef({});
+  const startedAtRef = useRef(null);
+  const sizeRef = useRef({ width: 0, height: 0 });
+  const repaintNowRef = useRef(null);
+
   stateRef.current = {
     primaryValues,
     secondaryValues,
@@ -37,6 +43,8 @@ export function OscilloscopeCanvas({
     unit,
     emptyLabel,
     lastArrivalAt,
+    paused,
+    reduceMotion,
   };
 
   useEffect(() => {
@@ -46,9 +54,18 @@ export function OscilloscopeCanvas({
     const context = canvas.getContext("2d");
     if (!context) return undefined;
 
-    let width = 0;
-    let height = 0;
-    const startedAt = performance.now();
+    if (startedAtRef.current === null) {
+      startedAtRef.current = performance.now();
+    }
+    const startedAt = startedAtRef.current;
+
+    const repaintOnce = (now = performance.now()) => {
+      const { width, height } = sizeRef.current;
+      if (width <= 1 || height <= 1) return;
+      drawOscilloscope(context, width, height, now - startedAt, stateRef.current, stateRef.current.paused);
+    };
+    repaintNowRef.current = repaintOnce;
+
     const resize = (repaint = false) => {
       const bounds = host.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -56,37 +73,61 @@ export function OscilloscopeCanvas({
       const nextCssH = Math.max(1, Math.round(bounds.height));
       const nextBufW = Math.max(1, Math.round(nextCssW * dpr));
       const nextBufH = Math.max(1, Math.round(nextCssH * dpr));
-      const changed = canvas.width !== nextBufW || canvas.height !== nextBufH || width !== nextCssW || height !== nextCssH;
+      const prev = sizeRef.current;
+      const changed = canvas.width !== nextBufW || canvas.height !== nextBufH || prev.width !== nextCssW || prev.height !== nextCssH;
       if (!changed) return;
-      width = nextCssW;
-      height = nextCssH;
+      sizeRef.current = { width: nextCssW, height: nextCssH };
       canvas.width = nextBufW;
       canvas.height = nextBufH;
-      context.setTransform(nextBufW / width, 0, 0, nextBufH / height, 0, 0);
-      if (repaint) {
-        drawOscilloscope(context, width, height, performance.now() - startedAt, stateRef.current, paused);
-      }
+      context.setTransform(nextBufW / nextCssW, 0, 0, nextBufH / nextCssH, 0, 0);
+      if (repaint) repaintOnce();
     };
-    resize(false);
+    resize(true);
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => resize(true)) : null;
     observer?.observe(host);
 
+    return () => {
+      repaintNowRef.current = null;
+      observer?.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (paused) {
+      repaintNowRef.current?.();
+      return undefined;
+    }
     let frameId = null;
     let lastPaintAt = -Infinity;
     const paint = (timestamp) => {
-      const budget = paused ? Number.POSITIVE_INFINITY : reduceMotion ? 110 : 34;
+      const budget = reduceMotion ? 110 : 34;
       if (timestamp - lastPaintAt >= budget || lastPaintAt === -Infinity) {
         lastPaintAt = timestamp;
-        drawOscilloscope(context, width, height, timestamp - startedAt, stateRef.current, paused);
+        repaintNowRef.current?.(timestamp);
       }
-      if (!paused) frameId = requestAnimationFrame(paint);
+      frameId = requestAnimationFrame(paint);
     };
-    paint(startedAt);
+    frameId = requestAnimationFrame(paint);
     return () => {
       if (frameId !== null) cancelAnimationFrame(frameId);
-      observer?.disconnect();
     };
   }, [paused, reduceMotion]);
+
+  useEffect(() => {
+    if (paused) repaintNowRef.current?.();
+  }, [
+    paused,
+    primaryValues,
+    secondaryValues,
+    overlayValues,
+    primaryColor,
+    secondaryColor,
+    overlayColor,
+    gridColor,
+    bgColor,
+    mutedColor,
+    textColor,
+  ]);
 
   return (
     <div className={`oscilloscope-wrap ${className}`}>
@@ -322,10 +363,15 @@ function compactScale(n) {
 }
 
 function hexAlpha(hex, alpha) {
-  const clean = String(hex || "#38bdf8").replace("#", "");
-  if (clean.length !== 6) return `rgba(56, 189, 248, ${alpha})`;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+  const key = String(hex || "#38bdf8");
+  let rgb = HEX_RGB_CACHE.get(key);
+  if (!rgb) {
+    const clean = key.replace("#", "");
+    rgb = clean.length === 6
+      ? `${parseInt(clean.slice(0, 2), 16)}, ${parseInt(clean.slice(2, 4), 16)}, ${parseInt(clean.slice(4, 6), 16)}`
+      : "56, 189, 248";
+    if (HEX_RGB_CACHE.size > 128) HEX_RGB_CACHE.clear();
+    HEX_RGB_CACHE.set(key, rgb);
+  }
+  return `rgba(${rgb}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
 }

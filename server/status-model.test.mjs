@@ -500,4 +500,107 @@ test("normalizes allowlisted harnesses and aggregates live fleet harness metrics
     antigravity: { tps: 30, activeSessions: 1, requests: 2 },
     cromma_bees: { tps: 0, activeSessions: 2, requests: 0 },
   });
+
+  for (const host of dashboard.machines) {
+    assert.equal(host.pet.spriteVersionNumber, 2);
+    assert.equal(host.pet.state, "running");
+  }
+});
+
+test("buildDashboard preserves per-computer custom pets such as v1 rabbit while upgrading only legacy bundled owls and unconfigured hosts", () => {
+  const now = new Date("2026-12-05T00:00:10.000Z");
+  const owlHash = "f".repeat(64);
+  const rabbitHash = "b".repeat(64);
+  const syncedAssets = new Set([owlHash, rabbitHash]);
+  const machines = new Map([
+    ["primary", normalizeSnapshot("primary", {
+      machineName: "Mac mini M5 Pro",
+      generatedAt: now,
+      oneMinute: { tps: 420, requests: 8 },
+      activeSessions: 2,
+      pet: {
+        id: "star-owl",
+        displayName: "Star Owl",
+        spriteVersionNumber: 2,
+        assetHash: owlHash,
+        state: "running",
+      },
+    }, now)],
+    ["studio-laptop", normalizeSnapshot("studio-laptop", {
+      machineName: "Studio Laptop",
+      generatedAt: now,
+      oneMinute: { tps: 64, requests: 3 },
+      activeSessions: 1,
+      pet: {
+        id: "rabbit",
+        displayName: "兔子",
+        spriteVersionNumber: 1,
+        assetHash: rabbitHash,
+        state: "running",
+      },
+    }, now)],
+    ["studio-syncing", normalizeSnapshot("studio-syncing", {
+      machineName: "Studio Syncing",
+      generatedAt: now,
+      oneMinute: { tps: 0, requests: 0 },
+      activeSessions: 1,
+      pet: {
+        id: "bunny",
+        displayName: "Bunny",
+        spriteVersionNumber: 1,
+        assetHash: "d".repeat(64),
+        state: "idle",
+      },
+    }, now)],
+    ["peer-win", normalizeSnapshot("peer-win", {
+      machineName: "Workstation",
+      generatedAt: now,
+      oneMinute: { tps: 0, requests: 0 },
+      activeSessions: 0,
+      harnesses: {
+        antigravity: { tps: 95, activeSessions: 1, requests: 2 },
+      },
+      pet: null,
+    }, now)],
+    ["peer-nuc", normalizeSnapshot("peer-nuc", {
+      machineName: "NUC",
+      generatedAt: now,
+      oneMinute: { tps: 0, requests: 0 },
+      activeSessions: 0,
+      pet: { id: "ledger-owl", spriteVersionNumber: 1, state: "idle" },
+    }, now)],
+  ]);
+
+  const dashboard = buildDashboard(
+    { machines, network: { status: "live" }, history: [], demo: false },
+    {
+      now,
+      upgradeLegacyCompanions: true,
+      petAssetUrl: (pet) => (pet.assetHash && syncedAssets.has(pet.assetHash) ? `/api/v1/pets/${pet.assetHash}.webp` : null),
+    },
+  );
+
+  const primary = dashboard.machines.find((m) => m.machineId === "primary");
+  const rabbitHost = dashboard.machines.find((m) => m.machineId === "studio-laptop");
+  const syncingRabbit = dashboard.machines.find((m) => m.machineId === "studio-syncing");
+  const peerWin = dashboard.machines.find((m) => m.machineId === "peer-win");
+  const peerNuc = dashboard.machines.find((m) => m.machineId === "peer-nuc");
+
+  assert.equal(primary.pet.id, "star-owl");
+  assert.equal(rabbitHost.pet.id, "rabbit");
+  assert.equal(rabbitHost.pet.displayName, "兔子");
+  assert.equal(rabbitHost.pet.spriteVersionNumber, 1);
+  assert.equal(rabbitHost.pet.assetUrl, `/api/v1/pets/${rabbitHash}.webp`);
+  assert.equal(rabbitHost.pet.state, "running");
+
+  assert.equal(syncingRabbit.pet.id, "bunny");
+  assert.equal(syncingRabbit.pet.assetUrl, null);
+
+  assert.equal(peerWin.pet.id, "ledger-owl");
+  assert.equal(peerWin.pet.spriteVersionNumber, 2);
+  assert.equal(peerWin.pet.state, "running");
+
+  assert.equal(peerNuc.pet.id, "ledger-owl");
+  assert.equal(peerNuc.pet.spriteVersionNumber, 2);
+  assert.equal(peerNuc.pet.state, "idle");
 });

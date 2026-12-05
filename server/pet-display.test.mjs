@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_V2_PET_HASH,
+  DEFAULT_V2_PET_URL,
   PET_ANIMATIONS,
   petAnimationForState,
   petFrameAtElapsed,
@@ -8,6 +10,7 @@ import {
   petPlaybackForState,
   petSpriteKey,
   petSpriteGrid,
+  resolveDisplayPet,
   resolvePetSpriteUrl,
   selectDisplayMachine,
   selectedMachineIdForFollowMode,
@@ -88,11 +91,112 @@ test("uses only trusted content-addressed sprite URLs and invalidates on pet upd
   );
 });
 
-test("keeps the bundled Ledger Owl URL for old machine state", () => {
+test("keeps the bundled Ledger Owl URL for old machine state and resolves v2 bundled URL", () => {
   assert.equal(
     resolvePetSpriteUrl({ id: "ledger-owl", assetHash: null, spriteVersionNumber: 1 }),
     "/pets/ledger-owl/spritesheet.webp",
   );
+  assert.equal(
+    resolvePetSpriteUrl({ id: "ledger-owl", assetHash: DEFAULT_V2_PET_HASH, spriteVersionNumber: 2 }),
+    DEFAULT_V2_PET_URL,
+  );
+});
+
+test("resolveDisplayPet strictly preserves per-computer pets including v1 rabbit and syncing assets while upgrading only legacy bundled owls", () => {
+  const customHash = "c".repeat(64);
+  const rabbitHash = "d".repeat(64);
+  const workstationNoPet = {
+    machineId: "workstation",
+    machineName: "Workstation",
+    status: "live",
+    generatedAt: "2026-12-05T00:00:10.000Z",
+    oneMinute: { tps: 185, requests: 4 },
+    activeSessions: 2,
+    pet: null,
+  };
+  const mbpLegacyOwl = {
+    machineId: "mbp-i9",
+    machineName: "MBP i9",
+    status: "live",
+    generatedAt: "2026-12-05T00:00:10.000Z",
+    oneMinute: { tps: 0, requests: 0 },
+    activeSessions: 0,
+    pet: {
+      id: "ledger-owl",
+      displayName: "Ledger Owl",
+      spriteVersionNumber: 1,
+      assetHash: null,
+      assetUrl: "/pets/ledger-owl/spritesheet.webp",
+      state: "idle",
+    },
+  };
+  const rabbitHost = {
+    machineId: "studio-laptop",
+    machineName: "Studio Laptop",
+    status: "live",
+    generatedAt: "2026-12-05T00:00:10.000Z",
+    pet: {
+      id: "rabbit",
+      displayName: "兔子",
+      spriteVersionNumber: 1,
+      assetHash: rabbitHash,
+      assetUrl: `/api/v1/pets/${rabbitHash}.webp`,
+      state: "running",
+    },
+  };
+  const rabbitSyncing = {
+    machineId: "studio-syncing",
+    machineName: "Studio Laptop",
+    status: "live",
+    generatedAt: "2026-12-05T00:00:10.000Z",
+    pet: {
+      id: "rabbit",
+      displayName: "兔子",
+      spriteVersionNumber: 1,
+      assetHash: rabbitHash,
+      assetUrl: null,
+      state: "idle",
+    },
+  };
+  const customHost = {
+    machineId: "m4max",
+    machineName: "MBP M4 Max",
+    status: "live",
+    generatedAt: "2026-12-05T00:00:10.000Z",
+    pet: {
+      id: "cyber-fox",
+      displayName: "Cyber Fox",
+      spriteVersionNumber: 2,
+      assetHash: customHash,
+      assetUrl: `/api/v1/pets/${customHash}.webp`,
+      state: "review",
+    },
+  };
+
+  const resolvedWs = resolveDisplayPet(workstationNoPet);
+  assert.equal(resolvedWs.spriteUrl, DEFAULT_V2_PET_URL);
+  assert.equal(resolvedWs.pet.spriteVersionNumber, 2);
+  assert.equal(resolvedWs.pet.state, "running");
+
+  const resolvedLegacy = resolveDisplayPet(mbpLegacyOwl);
+  assert.equal(resolvedLegacy.spriteUrl, DEFAULT_V2_PET_URL);
+  assert.equal(resolvedLegacy.pet.spriteVersionNumber, 2);
+  assert.equal(resolvedLegacy.pet.state, "idle");
+
+  const resolvedRabbit = resolveDisplayPet(rabbitHost);
+  assert.equal(resolvedRabbit.pet.id, "rabbit");
+  assert.equal(resolvedRabbit.pet.displayName, "兔子");
+  assert.equal(resolvedRabbit.pet.spriteVersionNumber, 1);
+  assert.equal(resolvedRabbit.spriteUrl, `/api/v1/pets/${rabbitHash}.webp`);
+
+  const resolvedSyncing = resolveDisplayPet(rabbitSyncing);
+  assert.equal(resolvedSyncing.pet.id, "rabbit");
+  assert.equal(resolvedSyncing.pet.displayName, "兔子");
+  assert.equal(resolvedSyncing.spriteUrl, null);
+
+  const resolvedCustom = resolveDisplayPet(customHost);
+  assert.equal(resolvedCustom.pet.id, "cyber-fox");
+  assert.equal(resolvedCustom.spriteUrl, `/api/v1/pets/${customHash}.webp`);
 });
 
 test("maps standard animation rows correctly in v1 and v2 atlases", () => {
@@ -209,6 +313,7 @@ test("locates playback frames from absolute elapsed time and catches up after th
   assert.equal(petFrameAtElapsed(waiting, (1010 * 500) + 300), 2);
 
   const idle = petPlaybackForState("idle");
+  assert.equal(idle.durationMs, 6600);
   assert.equal(petFrameAtElapsed(idle, 6599), 5);
   assert.equal(petFrameAtElapsed(idle, 6600), 0);
 

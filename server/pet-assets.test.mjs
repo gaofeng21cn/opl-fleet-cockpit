@@ -162,17 +162,22 @@ test("requires bearer authentication and the current machine pet manifest", () =
   );
 });
 
-test("reports only genuinely missing assets and preserves the legacy Ledger Owl", async () => {
+test("reports only genuinely missing assets and resolves both legacy v1 and bundled v2 Ledger Owl", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "ambient-ops-pets-"));
   try {
     const assets = new PetAssetStore(dataDir);
     await assets.load();
     const customHash = "b".repeat(64);
+    const v2DefaultHash = "e90f5ed1271bc6de6614b2998dea788fb6a0fb3ca9886ae471149c5e56dab95a";
 
     assert.equal(petAssetUrl({ id: "ledger-owl", assetHash: null }, assets), LEGACY_PET_URL);
     assert.equal(
       petAssetUrl({ id: "ledger-owl", assetHash: LEGACY_PET_HASH }, assets),
       LEGACY_PET_URL,
+    );
+    assert.equal(
+      petAssetUrl({ id: "ledger-owl", spriteVersionNumber: 2, assetHash: v2DefaultHash }, assets),
+      "/pets/ledger-owl/spritesheet-v2.webp",
     );
     assert.deepEqual(
       missingPetAssets({ pet: { id: "lab-owl", assetHash: customHash } }, assets),
@@ -180,6 +185,10 @@ test("reports only genuinely missing assets and preserves the legacy Ledger Owl"
     );
     assert.deepEqual(
       missingPetAssets({ pet: { id: "ledger-owl", assetHash: LEGACY_PET_HASH } }, assets),
+      [],
+    );
+    assert.deepEqual(
+      missingPetAssets({ pet: { id: "ledger-owl", spriteVersionNumber: 2, assetHash: v2DefaultHash } }, assets),
       [],
     );
   } finally {

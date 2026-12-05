@@ -19,6 +19,25 @@ const VIEW_ALIASES = Object.freeze({
   chrono: "chrono",
 });
 
+const TICKER_TIME_FORMATTERS = new Map();
+
+function getTickerTimeFormatter(timeZone = "Asia/Shanghai") {
+  const key = String(timeZone || "Asia/Shanghai");
+  let fmt = TICKER_TIME_FORMATTERS.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+      timeZone: key,
+    });
+    if (TICKER_TIME_FORMATTERS.size > 16) TICKER_TIME_FORMATTERS.clear();
+    TICKER_TIME_FORMATTERS.set(key, fmt);
+  }
+  return fmt;
+}
+
 export function normalizeRequestedView(rawView, fallback = "vibe") {
   if (!rawView) return fallback;
   const key = String(rawView).trim().toLowerCase();
@@ -171,13 +190,7 @@ function formatTickerTime(iso, timeZone) {
   const parsed = iso ? new Date(iso) : new Date();
   const safe = Number.isFinite(parsed.valueOf()) ? parsed : new Date();
   try {
-    return new Intl.DateTimeFormat("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-      timeZone,
-    }).format(safe);
+    return getTickerTimeFormatter(timeZone).format(safe);
   } catch {
     return safe.toISOString().slice(11, 19);
   }

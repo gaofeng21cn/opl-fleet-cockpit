@@ -2,11 +2,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   VIBE_SKINS,
+  VIBE_SKIN_LABELS,
+  nextVibeSkin,
   paintPetPedestal,
   paintVibeStage,
   resolveHiveTargets,
 } from "../src/vibe-stages.mjs";
-import { themeCanvasPalette } from "../src/themes.mjs";
+import { THEME_ORDER, themeCanvasPalette } from "../src/themes.mjs";
+
+test("VIBE_SKINS includes hive, piglets, fleet, reactor, synth, and workbench with forward and reverse cycling", () => {
+  assert.deepEqual(VIBE_SKINS, ["hive", "piglets", "fleet", "reactor", "synth", "workbench"]);
+  assert.equal(VIBE_SKIN_LABELS.piglets, "PIGLETS");
+  assert.equal(VIBE_SKIN_LABELS.fleet, "FLEET");
+  assert.equal(nextVibeSkin("hive", 1), "piglets");
+  assert.equal(nextVibeSkin("piglets", 1), "fleet");
+  assert.equal(nextVibeSkin("hive", -1), "workbench");
+  assert.equal(nextVibeSkin("fleet", -1), "piglets");
+});
 
 test("resolveHiveTargets separates idle stillness, ×N standby guard bees, foraging bees, and WAIT alert", () => {
   const palette = themeCanvasPalette("obsidian");
@@ -74,7 +86,7 @@ test("resolveHiveTargets separates idle stillness, ×N standby guard bees, forag
   assert.equal(targets[0].hovering, false);
   assert.equal(targets[0].sub, "LIVE");
 
-  // 0 TPS + 2 sessions => standby guard bees only (`×2`, never `2 sess`)
+  // 0 TPS + 2 sessions => standby guard units only (`×2`, never `2 sess`)
   assert.equal(targets[1].foraging, false);
   assert.equal(targets[1].hovering, true);
   assert.equal(targets[1].sub, "×2");
@@ -92,7 +104,7 @@ test("resolveHiveTargets separates idle stillness, ×N standby guard bees, forag
   assert.equal(targets[3].color, palette.warn);
 });
 
-function createStrictCanvasContext() {
+function createStrictCanvasContext(recordedTexts = null) {
   const validateArgs = (method, minArgs, maxArgs, numericCount) => (...args) => {
     assert.ok(
       args.length >= minArgs && args.length <= maxArgs,
@@ -144,6 +156,7 @@ function createStrictCanvasContext() {
       assert.equal(typeof text, "string");
       assert.ok(Number.isFinite(x) && Number.isFinite(y));
       if (maxWidth !== undefined) assert.ok(Number.isFinite(maxWidth));
+      if (Array.isArray(recordedTexts)) recordedTexts.push(text);
     },
     strokeText(text, x, y, maxWidth) {
       assert.ok(arguments.length === 3 || arguments.length === 4, `strokeText got ${arguments.length} args`);
@@ -159,6 +172,86 @@ function createStrictCanvasContext() {
     createRadialGradient: createGradient("createRadialGradient", 6),
   };
 }
+
+test("paintVibeStage renders piglets and fleet modes with interactive hitTargets and theme coherence", () => {
+  const visual = {
+    stateId: "active",
+    activity: 0.78,
+    score: 0.72,
+    tps: 3250,
+    overdrive: true,
+    skinTransitionAgeMs: 90,
+    arrivalAgeMs: 150,
+    nodes: [
+      {
+        id: "m1",
+        machineId: "m1",
+        name: "Mac mini M5 Pro",
+        status: "live",
+        petState: "running",
+        tps: 2400,
+        sessions: 3,
+        intensity: 0.85,
+        harnesses: { codex: { tps: 1600, activeSessions: 2 }, antigravity: { tps: 800, activeSessions: 1 } },
+      },
+      {
+        id: "m2",
+        machineId: "m2",
+        name: "Workstation",
+        status: "live",
+        petState: "idle",
+        tps: 0,
+        sessions: 2,
+        intensity: 0,
+        harnesses: { claude: { tps: 0, activeSessions: 2 } },
+      },
+      {
+        id: "m3",
+        machineId: "m3",
+        name: "NUC Gateway",
+        status: "live",
+        petState: "idle",
+        tps: 0,
+        sessions: 0,
+        intensity: 0,
+        harnesses: {},
+      },
+    ],
+  };
+
+  for (const themeId of THEME_ORDER) {
+    const palette = themeCanvasPalette(themeId);
+    const pigTexts = [];
+    const pigHits = [];
+    paintVibeStage(
+      createStrictCanvasContext(pigTexts),
+      640,
+      360,
+      2450,
+      { ...visual, scope: "fleet", skin: "piglets" },
+      {},
+      palette,
+      pigHits,
+    );
+    assert.equal(pigHits.length, 3);
+    assert.ok(pigTexts.includes("PIG PEN"));
+
+    const fleetTexts = [];
+    const fleetHits = [];
+    paintVibeStage(
+      createStrictCanvasContext(fleetTexts),
+      640,
+      360,
+      2450,
+      { ...visual, scope: "fleet", skin: "fleet" },
+      {},
+      palette,
+      fleetHits,
+    );
+    assert.equal(fleetHits.length, 3);
+    assert.ok(fleetTexts.includes("FLEET HQ"));
+  }
+});
 
 test("paintVibeStage and paintPetPedestal invoke Canvas 2D APIs with valid arity across all skins and acts", () => {
   const palette = themeCanvasPalette("obsidian");

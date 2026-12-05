@@ -1,6 +1,5 @@
+import { DEFAULT_V2_PET_HASH } from "./pet-assets.mjs";
 import { normalizeSnapshot } from "./status-model.mjs";
-
-const BUNDLED_PET_HASH = "783854af87d6ee8639843ca7812917e062345b0095d43f9be5ea2374a41ada6c";
 
 const machineSeeds = [
   {
@@ -11,6 +10,7 @@ const machineSeeds = [
     sessions: 7,
     downloadMbps: 342,
     uploadMbps: 48,
+    explicitPet: true,
     harnesses: {
       codex: { ratio: 0.58, sessions: 3, requests: 8 },
       antigravity: { ratio: 0.28, sessions: 2, requests: 4 },
@@ -25,6 +25,7 @@ const machineSeeds = [
     sessions: 5,
     downloadMbps: 215,
     uploadMbps: 34,
+    explicitPet: false,
     harnesses: {
       codex: { ratio: 0.72, sessions: 3, requests: 7 },
       claude: { ratio: 0.28, sessions: 2, requests: 5 },
@@ -39,6 +40,7 @@ const machineSeeds = [
     stale: true,
     downloadMbps: 28,
     uploadMbps: 6,
+    explicitPet: false,
     harnesses: {
       codex: { ratio: 0.65, sessions: 1, requests: 5 },
       antigravity: { ratio: 0.35, sessions: 1, requests: 3 },
@@ -134,14 +136,16 @@ export function updateDemo(store, tick = Date.now(), timeZone = "Asia/Shanghai")
         uploadMbps: Math.max(0.5, seed.uploadMbps + Math.cos(phase + index) * 6),
         sampledAt: generatedAt,
       },
-      pet: {
-        id: "ledger-owl",
-        displayName: "Ledger Owl",
-        spriteVersionNumber: 1,
-        assetHash: BUNDLED_PET_HASH,
-        state: seed.stale ? "waiting" : "running",
-        stateSince: generatedAt,
-      },
+      pet: seed.explicitPet
+        ? {
+            id: "ledger-owl",
+            displayName: "Ledger Owl",
+            spriteVersionNumber: 2,
+            assetHash: DEFAULT_V2_PET_HASH,
+            state: seed.stale ? "waiting" : "running",
+            stateSince: generatedAt,
+          }
+        : null,
       harnesses,
     }, new Date(tick));
     store.machines.set(seed.id, snapshot);
@@ -193,4 +197,5 @@ export function updateDemo(store, tick = Date.now(), timeZone = "Asia/Shanghai")
     oneMinuteRequests: liveRequests,
     activeSessions: liveSessions,
   }, { timeZone });
+  store.bumpRevision?.();
 }

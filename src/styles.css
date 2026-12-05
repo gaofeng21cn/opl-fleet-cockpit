@@ -1294,6 +1294,16 @@ button {
   grid-template-rows: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+.fleet-pet-grid.cols-3 {
+  width: 95%;
+  height: 88%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.fleet-pet-grid.count-1,
+.fleet-pet-grid.count-2 {
+  grid-template-rows: minmax(0, 1fr);
+}
 .fleet-pet-node {
   display: grid;
   grid-template-columns: minmax(60px, 0.7fr) minmax(0, 1fr);
@@ -1305,15 +1315,25 @@ button {
   background: var(--surface-raised);
   text-align: left;
   color: inherit;
+  overflow: hidden;
+}
+.fleet-pet-grid.cols-3 .fleet-pet-node:not(.fleet-pet-summary-card) {
+  grid-template-columns: minmax(52px, 0.62fr) minmax(0, 1fr);
+  padding: 6px 8px;
+  gap: 6px;
 }
 .fleet-pet-node.live { border-color: var(--chrono-active-border); }
 .fleet-pet-node.act-waiting,
 .fleet-pet-node.stale { border-color: rgba(255, 178, 26, 0.68); background: rgba(255, 178, 26, 0.08); }
 .fleet-pet-node.act-turbo { border-color: rgba(255, 178, 26, 0.52); }
 .fleet-pet-node.act-sleep { border-color: var(--line-soft); opacity: 0.86; }
-.fleet-pet-node .pet-sprite { width: min(100%, 100px); }
-.fleet-pet-meta { min-width: 0; display: grid; gap: 3px; }
-.fleet-pet-meta strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fleet-pet-node .pet-sprite { width: min(100%, 100px); justify-self: center; }
+.fleet-pet-grid.cols-3 .fleet-pet-node .pet-sprite { width: min(100%, 82px); }
+.fleet-pet-meta { width: 100%; min-width: 0; display: grid; gap: 3px; }
+.fleet-pet-title-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
+.fleet-pet-title-row strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fleet-pet-dots { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+.fleet-pet-dots i { width: 5px; height: 5px; border-radius: 50%; display: block; }
 .fleet-pet-meta span { font-family: var(--font-mono); font-size: 10px; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fleet-pet-node.act-waiting .fleet-pet-meta span,
 .fleet-pet-node.act-turbo .fleet-pet-meta span { color: var(--warn); }
@@ -1755,18 +1775,33 @@ dialog.geek-hud-dialog::backdrop {
   .pet-machine-control { height: 28px; }
   .pet-machine-control button { width: 32px; height: 28px; }
   .pet-machine-control select { height: 28px; max-width: 112px; font-size: 11px; padding: 0 22px 0 8px; }
-  .fleet-pet-grid { width: 100%; height: 100%; padding: 5px; gap: 5px; }
+  .fleet-pet-grid, .fleet-pet-grid.cols-3 { width: 100%; height: 100%; padding: 5px; gap: 5px; }
   .fleet-pet-node { grid-template-columns: 54px minmax(0, 1fr); padding: 4px 6px; gap: 5px; }
   .fleet-pet-node .pet-sprite { width: 54px; }
+  .fleet-pet-grid.cols-3 .fleet-pet-node:not(.fleet-pet-summary-card) {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+    justify-items: center;
+    text-align: center;
+    padding: 4px 6px;
+    gap: 2px;
+  }
+  .fleet-pet-grid.cols-3 .fleet-pet-node .pet-sprite { width: 64px; }
+  .fleet-pet-grid.cols-3 .fleet-pet-title-row { justify-content: center; }
   .fleet-pet-meta { gap: 2px; }
-  .fleet-pet-meta strong { font-size: 12px; }
+  .fleet-pet-title-row strong { font-size: 11.5px; }
+  .fleet-pet-grid.cols-3 .fleet-pet-title-row strong { font-size: 10.5px; }
   .fleet-pet-meta span { font-size: 9.5px; }
+  .fleet-pet-grid.cols-3 .fleet-pet-meta span { font-size: 9px; }
   .fleet-pet-meta small { font-size: 9.5px; }
+  .fleet-pet-grid.cols-3 .fleet-pet-meta small { font-size: 8.5px; }
   .fleet-pet-summary-head { font-size: 10px; }
   .fleet-pet-summary-card { grid-template-columns: 1fr; padding: 6px 9px; }
   .fleet-pet-summary-grid { gap: 6px 12px; }
   .fleet-pet-summary-grid span { font-size: 9.5px; }
   .fleet-pet-summary-grid strong { font-size: 14px; }
+  .fleet-pet-grid.cols-3 .fleet-pet-summary-grid { gap: 4px 8px; }
+  .fleet-pet-grid.cols-3 .fleet-pet-summary-grid strong { font-size: 12px; }
 
   /* Chrono 640x360 full-bleed clock + 24h day strip */
   .chrono-view { border: 0; border-radius: 0; align-items: stretch; justify-items: stretch; }
@@ -1795,14 +1830,15 @@ dialog.geek-hud-dialog::backdrop {
   .capsule-views button, .capsule-icon-btn { width: 38px; height: 36px; }
   .capsule-pill-btn { height: 36px; padding: 0 11px; font-size: 11px; }
   dialog.geek-hud-dialog { width: min(96vw, 600px); max-height: 94dvh; }
-  .hud-shell { padding: 10px 14px; gap: 8px; }
+  .hud-shell { padding: 9px 13px; gap: 7px; }
   .hud-header h2 { font-size: 13.5px; }
   .hud-header span { font-size: 10.5px; }
-  .hud-close-btn { width: 34px; height: 34px; }
-  .hud-grid { gap: 8px 12px; }
+  .hud-close-btn { width: 32px; height: 32px; }
+  .hud-grid { gap: 7px 12px; }
   .hud-section h3 { font-size: 10px; }
-  .hud-chips button, .hud-toggles button { height: 32px; padding: 0 10px; font-size: 10.5px; }
-  .hud-telemetry dl > div { font-size: 10.5px; padding: 2.5px 0; }
+  .hud-chips button, .hud-toggles button { height: 29px; padding: 0 9px; font-size: 10px; }
+  .hud-skin-chips button { height: 27px; padding: 0 7px; font-size: 9.5px; }
+  .hud-telemetry dl > div { font-size: 10px; padding: 2px 0; }
 }
 
 /* ==================== MOBILE PORTRAIT ==================== */

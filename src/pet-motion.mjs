@@ -1,12 +1,22 @@
 import { petAnimationForState } from "./pet-display.mjs";
 
-const CROSSFADE_WINDOW_MS = 55;
+const CROSSFADE_WINDOW_MS = 64;
 export const TURBO_ENTER_TPS = 5_000;
 export const TURBO_EXIT_TPS = 3_200;
 export const WORK_ENTER_TPS = 8;
 export const WORK_EXIT_TPS = 2;
 export const SLEEP_IDLE_THRESHOLD_MS = 180_000;
 export const DONE_CELEBRATION_MS = 2_600;
+
+const TIMELINE_CACHE = new Map();
+
+export function inferPetArchetype(pet) {
+  const probe = `${pet?.id || ""} ${pet?.displayName || ""}`.toLowerCase();
+  if (/rabbit|bunny|hare|lapin|usagi|兔/.test(probe)) return "hopper";
+  if (/owl|bird|hawk|crow|raven|鸮|鹰|鸟/.test(probe)) return "avian";
+  if (/cat|kitty|neko|fox|dog|pup|shiba|pig|boar|猫|狐|狗|犬|猪/.test(probe)) return "agile";
+  return "companion";
+}
 
 function step(rowIndex, columnIndex, frameDurationMs, { flipX = false, moveDir = 0, moveStep = 0.125 } = {}) {
   return Object.freeze({
@@ -28,43 +38,74 @@ function buildRowSteps(rowIndex, columns, durations, options = {}) {
   ));
 }
 
-function buildPatrolWorkSteps(walkMs, ledgerDurations, waveMs) {
-  // Closed seamless patrol loop:
-  // 0.0 -> walk right (+1.0) -> inspect & wave at +1.0 -> walk left across stage (-1.0) -> inspect at -1.0 -> return to 0.0
+function buildV2PatrolSteps(walkMs, ledgerDurations, waveMs, { turboLeap = false } = {}) {
+  // Closed seamless 3-station patrol loop:
+  // Center (0.0) -> walk right (+1.0) -> inspect & celebrate/wave at +1.0 -> cross stage (-1.0) -> inspect at -1.0 -> return to 0.0
   return [
     ...buildRowSteps(10, [0, 1, 2, 3], ledgerDurations.slice(0, 4)),
     ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: false, moveDir: 1, moveStep: 0.125 }),
     ...buildRowSteps(10, [0, 1, 2, 3, 4, 5, 6], ledgerDurations),
+    ...(turboLeap ? buildRowSteps(4, [0, 1, 2, 3, 4], [78, 72, 104, 76, 88]) : []),
     ...buildRowSteps(3, [0, 1, 2, 3, 2, 1], waveMs),
     ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: true, moveDir: -1, moveStep: 0.125 }),
     ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: true, moveDir: -1, moveStep: 0.125 }),
     ...buildRowSteps(10, [0, 1, 2, 3, 4, 5, 6], ledgerDurations, { flipX: true }),
+    ...buildRowSteps(9, [0, 1, 2, 1, 0], [125, 115, 125, 115, 130], { flipX: true }),
+    ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: false, moveDir: 1, moveStep: 0.125 }),
+  ];
+}
+
+function buildV1PatrolSteps(walkMs, workDurations, waveMs, { turboLeap = false } = {}) {
+  // Rich 3-station patrol choreography for v1 (9-row) companions (e.g. Rabbit, custom pets),
+  // skipping Row 2 (edge slice artifacts) and Row 7 Col 4 (prop pop-in) for silky frame morphs.
+  return [
+    ...buildRowSteps(7, [0, 1, 2, 3, 2, 1], workDurations.slice(0, 6)),
+    ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: false, moveDir: 1, moveStep: 0.125 }),
+    ...buildRowSteps(7, [0, 1, 2, 3, 5, 3, 1], workDurations),
+    ...buildRowSteps(8, [0, 1, 0], [140, 135, 145]),
+    ...(turboLeap ? buildRowSteps(4, [0, 1, 2, 3, 4], [80, 74, 108, 78, 90]) : []),
+    ...buildRowSteps(3, [0, 1, 2, 3, 2, 1], waveMs),
+    ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: true, moveDir: -1, moveStep: 0.125 }),
+    ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: true, moveDir: -1, moveStep: 0.125 }),
+    ...buildRowSteps(7, [0, 1, 2, 3, 5, 2, 1], workDurations, { flipX: true }),
+    ...buildRowSteps(8, [0, 1, 0], [140, 135, 145], { flipX: true }),
     ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: false, moveDir: 1, moveStep: 0.125 }),
   ];
 }
 
 function buildV2Steps(state) {
   if (state === "turbo") {
-    return buildPatrolWorkSteps(
-      72,
-      [88, 82, 82, 92, 85, 82, 96],
-      88,
+    return buildV2PatrolSteps(
+      70,
+      [86, 80, 80, 90, 84, 80, 92],
+      86,
+      { turboLeap: true },
     );
   }
 
   if (state === "running") {
-    // Brisk patrol + station ledger inspection without row 2 (clipped) or row 7 (pop-in).
-    return buildPatrolWorkSteps(
-      92,
-      [120, 112, 112, 125, 115, 112, 135],
-      110,
+    return buildV2PatrolSteps(
+      90,
+      [118, 110, 110, 124, 114, 110, 132],
+      108,
     );
   }
 
-  if (state === "waiting") {
-    // High-salience wave + attentive front gaze to signal human input needed
+  if (state === "standby") {
+    // Session open at desk: alert front posture, brief ledger glance, friendly ready-wave
     return [
-      ...buildRowSteps(3, [0, 1, 2, 3, 2, 1, 2, 3, 2, 1, 0], [115, 105, 105, 135, 105, 105, 105, 135, 105, 105, 125]),
+      ...buildRowSteps(0, [0, 1, 2, 1, 0], [1150, 110, 120, 110, 980]),
+      ...buildRowSteps(10, [0, 1, 2, 3, 2, 1, 0], [150, 140, 140, 160, 140, 140, 170]),
+      ...buildRowSteps(9, [0, 1, 2, 3, 2, 1, 0], [210, 185, 185, 220, 185, 185, 260]),
+      ...buildRowSteps(3, [0, 1, 2, 1, 0], [125, 115, 140, 115, 160]),
+    ];
+  }
+
+  if (state === "waiting") {
+    // High-salience double wave + eager hop + attentive front gaze (without Row 6 limb pop)
+    return [
+      ...buildRowSteps(3, [0, 1, 2, 3, 2, 1, 2, 3, 2, 1, 0], [110, 100, 100, 130, 100, 100, 100, 130, 100, 100, 120]),
+      ...buildRowSteps(4, [0, 1, 2, 3, 4], [92, 86, 120, 90, 108]),
       ...buildRowSteps(9, [0, 1, 2, 3, 2, 1, 0], [160, 145, 145, 175, 145, 145, 190]),
     ];
   }
@@ -73,74 +114,104 @@ function buildV2Steps(state) {
     return [
       ...buildRowSteps(10, [0, 1, 2, 3, 4, 5, 6], [165, 155, 155, 170, 155, 155, 185]),
       ...buildRowSteps(9, [0, 1, 2, 1, 0], [160, 145, 160, 145, 175]),
+      ...buildRowSteps(8, [0, 1, 2, 1, 0], [175, 160, 180, 160, 195]),
       ...buildRowSteps(10, [0, 1, 2, 3, 4, 5, 6], [160, 150, 150, 170, 155, 155, 180]),
     ];
   }
 
   if (state === "failed") {
-    return buildRowSteps(5, [0, 1, 2, 3, 4, 5, 6, 7], [155, 150, 150, 155, 150, 150, 155, 220]);
+    // Ping-ponged slump cycle so Col 7 -> Col 0 never snaps at loop wrap
+    return buildRowSteps(5, [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 2, 1], [160, 150, 150, 155, 150, 155, 165, 260, 160, 150, 150, 150, 155]);
   }
 
   if (state === "jumping") {
+    // Full 5-frame Row 4 jump arc (crouch -> launch -> apex -> descent -> landing squash) + celebration wave
     return [
-      ...buildRowSteps(4, [0, 1, 2, 3, 2, 1, 0], 92),
-      ...buildRowSteps(3, [0, 1, 2, 3, 2, 0], 105),
+      ...buildRowSteps(4, [0, 1, 2, 3, 4, 0], [98, 86, 134, 92, 114, 92]),
+      ...buildRowSteps(3, [0, 1, 2, 3, 2, 1, 0], [105, 98, 102, 130, 100, 98, 115]),
     ];
   }
 
   if (state === "sleep") {
-    // Deep, restful closed-eye nod cycle (~7.4s per breath cycle)
-    return buildRowSteps(8, [2, 3, 4, 5, 4, 3], [1100, 1250, 1400, 1300, 1250, 1100]);
+    return buildRowSteps(8, [2, 3, 4, 5, 4, 3], [1150, 1280, 1450, 1340, 1280, 1150]);
   }
 
-  // Idle / Chill: calm long stillness on neutral frame (row 0 col 0), natural blink, slow occasional glance (row 9) & nod (row 8)
+  // Idle / Chill: calm long stillness, crisp natural blink, smooth glance (row 9) & soft nod (row 8)
   return [
-    ...buildRowSteps(0, [0, 1, 2, 1, 0], [1750, 105, 110, 105, 1900]),
+    ...buildRowSteps(0, [0, 1, 3, 4, 0], [1950, 82, 92, 86, 2050]),
     ...buildRowSteps(9, [0, 1, 2, 3, 4, 5, 6], [280, 230, 220, 260, 220, 230, 340]),
-    ...buildRowSteps(0, [0, 1, 2, 1, 0], [1600, 105, 105, 105, 1500]),
-    ...buildRowSteps(8, [0, 1, 2, 3, 4, 5], [260, 240, 240, 260, 240, 340]),
+    ...buildRowSteps(0, [0, 1, 2, 1, 0], [1650, 120, 140, 120, 1550]),
+    ...buildRowSteps(8, [0, 1, 2, 3, 2, 1], [260, 240, 250, 260, 240, 320]),
   ];
 }
 
 function buildV1Steps(state) {
-  if (state === "turbo" || state === "running") {
-    const walkMs = state === "turbo" ? 76 : 98;
-    const workMs = state === "turbo" ? 95 : 125;
+  if (state === "turbo") {
+    return buildV1PatrolSteps(
+      72,
+      [88, 82, 82, 94, 86, 82, 96],
+      88,
+      { turboLeap: true },
+    );
+  }
+
+  if (state === "running") {
+    return buildV1PatrolSteps(
+      92,
+      [120, 112, 112, 126, 116, 112, 132],
+      110,
+    );
+  }
+
+  if (state === "standby") {
+    // Attentive desk-ready posture for v1 pets (e.g. Rabbit companion with active session open)
     return [
-      ...buildRowSteps(7, [0, 1, 2, 3], workMs),
-      ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: false, moveDir: 1, moveStep: 0.125 }),
-      ...buildRowSteps(7, [0, 1, 2, 3, 2, 1], workMs),
-      ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: true, moveDir: -1, moveStep: 0.125 }),
-      ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: true, moveDir: -1, moveStep: 0.125 }),
-      ...buildRowSteps(7, [0, 1, 2, 3, 2, 1], workMs, { flipX: true }),
-      ...buildRowSteps(1, [0, 1, 2, 3, 4, 5, 6, 7], walkMs, { flipX: false, moveDir: 1, moveStep: 0.125 }),
+      ...buildRowSteps(0, [0, 1, 2, 1, 0], [1150, 125, 145, 125, 980]),
+      ...buildRowSteps(7, [0, 1, 2, 3, 2, 1, 0], [150, 140, 140, 160, 140, 140, 175]),
+      ...buildRowSteps(0, [0, 4, 5, 4, 0], [520, 185, 240, 185, 640]),
+      ...buildRowSteps(3, [0, 1, 2, 1, 0], [125, 115, 140, 115, 165]),
     ];
   }
+
   if (state === "waiting") {
     return [
-      ...buildRowSteps(3, [0, 1, 2, 3, 2, 1, 2, 3, 2, 1], 125),
-      ...buildRowSteps(0, [0, 1, 2, 3, 2, 1], 165),
+      ...buildRowSteps(3, [0, 1, 2, 3, 2, 1, 2, 3, 2, 1, 0], [112, 102, 102, 132, 102, 102, 102, 132, 102, 102, 122]),
+      ...buildRowSteps(4, [0, 1, 2, 3, 4], [94, 88, 124, 92, 110]),
+      ...buildRowSteps(0, [0, 1, 2, 4, 5, 4, 1, 0], [175, 150, 155, 155, 185, 150, 145, 200]),
     ];
   }
+
   if (state === "review") {
-    return buildRowSteps(8, [0, 1, 2, 3, 4, 5], [160, 155, 155, 160, 160, 220]);
+    // Deliberate, unhurried inspection + thoughtful nod (~3.9s cycle instead of rapid head-bobbing)
+    return [
+      ...buildRowSteps(7, [0, 1, 2, 3, 2, 1], [165, 155, 155, 175, 155, 170]),
+      ...buildRowSteps(0, [0, 1, 2, 4, 2, 1, 0], [260, 155, 170, 170, 155, 150, 280]),
+      ...buildRowSteps(8, [0, 1, 2, 1, 0], [185, 165, 190, 165, 235]),
+      ...buildRowSteps(7, [0, 1, 2, 5, 2, 1], [160, 150, 155, 175, 155, 175]),
+    ];
   }
+
   if (state === "failed") {
-    return buildRowSteps(5, [0, 1, 2, 3, 4, 5, 6, 7], [155, 150, 150, 155, 150, 150, 155, 220]);
+    return buildRowSteps(5, [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 2, 1], [160, 150, 150, 155, 150, 155, 165, 260, 160, 150, 150, 150, 155]);
   }
+
   if (state === "jumping") {
     return [
-      ...buildRowSteps(4, [0, 1, 2, 3, 2, 0], 95),
-      ...buildRowSteps(3, [0, 1, 2, 3, 2, 0], 115),
+      ...buildRowSteps(4, [0, 1, 2, 3, 4, 0], [98, 86, 134, 92, 114, 92]),
+      ...buildRowSteps(3, [0, 1, 2, 3, 2, 1, 0], [105, 98, 102, 130, 100, 98, 115]),
     ];
   }
+
   if (state === "sleep") {
-    return buildRowSteps(8, [2, 3, 4, 5, 4, 3], [1100, 1250, 1400, 1300, 1250, 1100]);
+    return buildRowSteps(8, [2, 3, 4, 5, 4, 3], [1150, 1280, 1450, 1340, 1280, 1150]);
   }
-  // Calm idle ping-pong + gentle nod
+
+  // Calm natural idle for v1 pets:
+  // Long stillness -> crisp single blink (Col 3) -> open-eyed curious ear/head perk (Cols 1,2,4,5 skipping closed-eye Col 3) -> soft contented nod
   return [
-    ...buildRowSteps(0, [0, 1, 2, 3, 4, 5, 4, 3, 2, 1], [1500, 190, 180, 190, 210, 420, 190, 180, 190, 1400]),
-    ...buildRowSteps(8, [0, 1, 2, 3, 4, 5], [260, 240, 240, 260, 240, 340]),
+    ...buildRowSteps(0, [0, 1, 3, 4, 0], [2100, 82, 92, 86, 2150]),
+    ...buildRowSteps(0, [1, 2, 4, 5, 4, 2, 1, 0], [170, 225, 210, 310, 180, 175, 160, 1850]),
+    ...buildRowSteps(8, [0, 1, 2, 1, 0], [250, 230, 240, 230, 1550]),
   ];
 }
 
@@ -149,15 +220,50 @@ export function normalizePetTimelineState(state = "idle") {
   if (state === "done") return "jumping";
   if (state === "work") return "running";
   if (state === "chill") return "idle";
-  if (["idle", "sleep", "running", "turbo", "waiting", "review", "failed", "jumping"].includes(state)) {
+  if (["idle", "standby", "sleep", "running", "turbo", "waiting", "review", "failed", "jumping"].includes(state)) {
     return state;
   }
   return "idle";
 }
 
+function computeWalkSegments(frames, offsetsMs, patrolPositions, totalDurationMs) {
+  const segments = [];
+  let i = 0;
+  while (i < frames.length) {
+    const dir = frames[i].moveDir || 0;
+    if (dir === 0) {
+      i += 1;
+      continue;
+    }
+    const startIndex = i;
+    const startMs = offsetsMs[i];
+    const startPos = patrolPositions[i] ?? 0;
+    while (i < frames.length && frames[i].moveDir === dir) {
+      i += 1;
+    }
+    const endIndex = i - 1;
+    const endMs = i < frames.length ? offsetsMs[i] : totalDurationMs;
+    const endPos = i < frames.length ? (patrolPositions[i] ?? 0) : 0;
+    segments.push(Object.freeze({
+      startIndex,
+      endIndex,
+      startMs,
+      endMs,
+      durationMs: Math.max(1, endMs - startMs),
+      startPos,
+      endPos,
+      dir,
+    }));
+  }
+  return Object.freeze(segments);
+}
+
 export function buildNaturalPetTimeline(state = "idle", spriteVersionNumber = 1, reduceMotion = false) {
   const normalizedState = normalizePetTimelineState(state);
   const isV2 = Number(spriteVersionNumber) === 2;
+  const cacheKey = `${normalizedState}:${isV2 ? 2 : 1}:${reduceMotion ? 1 : 0}`;
+  const cached = TIMELINE_CACHE.get(cacheKey);
+  if (cached) return cached;
 
   if (reduceMotion) {
     const staticRow = isV2
@@ -170,18 +276,27 @@ export function buildNaturalPetTimeline(state = "idle", spriteVersionNumber = 1,
             : normalizedState === "sleep"
               ? 8
               : 9)
-      : petAnimationForState(normalizedState === "turbo" ? "running" : normalizedState === "sleep" ? "idle" : normalizedState).row;
+      : petAnimationForState(
+          normalizedState === "turbo"
+            ? "running"
+            : normalizedState === "sleep" || normalizedState === "standby"
+              ? "idle"
+              : normalizedState,
+        ).row;
     const staticCol = normalizedState === "review" ? 1 : normalizedState === "sleep" ? 3 : 0;
     const single = step(staticRow, staticCol, 1000);
-    return Object.freeze({
+    const result = Object.freeze({
       state: normalizedState,
       spriteVersionNumber: isV2 ? 2 : 1,
       frames: Object.freeze([single]),
       durationMs: 1000,
       offsetsMs: Object.freeze([0]),
       patrolPositions: Object.freeze([0]),
+      walkSegments: Object.freeze([]),
       staticMode: true,
     });
+    TIMELINE_CACHE.set(cacheKey, result);
+    return result;
   }
 
   const rawSteps = isV2 ? buildV2Steps(normalizedState) : buildV1Steps(normalizedState);
@@ -196,18 +311,22 @@ export function buildNaturalPetTimeline(state = "idle", spriteVersionNumber = 1,
     const delta = Number(s.moveStep) || 0.125;
     if (s.moveDir > 0) patrolPos = Math.min(1, patrolPos + delta);
     else if (s.moveDir < 0) patrolPos = Math.max(-1, patrolPos - delta);
-    // Stationary frames intentionally hold current `patrolPos` so the pet works at its destination instead of sliding back.
   }
+  const durationMs = Math.max(1, total);
+  const walkSegments = computeWalkSegments(rawSteps, offsetsMs, patrolPositions, durationMs);
 
-  return Object.freeze({
+  const result = Object.freeze({
     state: normalizedState,
     spriteVersionNumber: isV2 ? 2 : 1,
     frames: Object.freeze(rawSteps),
-    durationMs: Math.max(1, total),
+    durationMs,
     offsetsMs: Object.freeze(offsetsMs),
     patrolPositions: Object.freeze(patrolPositions),
+    walkSegments,
     staticMode: false,
   });
+  TIMELINE_CACHE.set(cacheKey, result);
+  return result;
 }
 
 export function effectiveHostTps(machine) {
@@ -379,7 +498,7 @@ export function resolveEffectivePetAct(
 
   return {
     act: "chill",
-    timelineState: "idle",
+    timelineState: sessions > 0 ? "standby" : "idle",
     label: sessions > 0 ? "STANDBY" : "CHILL",
     tps,
     sessions,
@@ -395,12 +514,40 @@ export function computeSafePatrolRadius(stageWidthPx, spriteWidthPx) {
   return Math.max(24, Math.min(68, Math.round((stageW - spriteW) * 0.38)));
 }
 
+function sampleRow4JumpPhysics(columnIndex, frameProgress, hopperBonus = 1) {
+  // Synchronizes vertical trajectory & squash/stretch directly to Row 4's 5 sprite frames:
+  // Col 0: crouch anticipation | Col 1: launch | Col 2: apex hang | Col 3: descent | Col 4: soft landing cushion
+  const p = Math.max(0, Math.min(1, frameProgress));
+  if (columnIndex === 0) {
+    const crouch = Math.sin(p * Math.PI);
+    return { y: crouch * 1.6, sx: 1 + crouch * 0.055, sy: 1 - crouch * 0.065, rot: 0 };
+  }
+  if (columnIndex === 1) {
+    const lift = 1 - (1 - p) * (1 - p);
+    return { y: -lift * 10.5 * hopperBonus, sx: 0.95, sy: 1.06, rot: -1.8 * (1 - p) };
+  }
+  if (columnIndex === 2) {
+    const hang = Math.sin(p * Math.PI);
+    return { y: -(10.5 + hang * 3.8) * hopperBonus, sx: 0.97 + hang * 0.02, sy: 1.03 - hang * 0.02, rot: Math.sin(p * Math.PI * 2) * 1.6 };
+  }
+  if (columnIndex === 3) {
+    const fall = 1 - p * p;
+    return { y: -fall * 10.5 * hopperBonus, sx: 0.96, sy: 1.04, rot: 1.6 * p };
+  }
+  if (columnIndex === 4) {
+    const settle = Math.sin(p * Math.PI);
+    return { y: settle * 1.4, sx: 1 + settle * 0.05, sy: 1 - settle * 0.058, rot: 0 };
+  }
+  return { y: 0, sx: 1, sy: 1, rot: 0 };
+}
+
 export function sampleNaturalPetMotion(
   timeline,
   elapsedMs,
   {
     state = "idle",
     tps = 0,
+    pet = null,
     allowPatrol = false,
     maxPatrolPx = 14,
     reduceMotion = false,
@@ -444,107 +591,167 @@ export function sampleNaturalPetMotion(
   const cyclePos = safeElapsed % timeline.durationMs;
   const offsets = timeline.offsetsMs;
 
+  // Binary search frame index for O(log N) lookup
+  let low = 0;
+  let high = frames.length - 1;
   let index = 0;
-  for (let i = 0; i < frames.length; i += 1) {
-    const start = offsets[i];
-    const end = start + frames[i].frameDurationMs;
-    if (cyclePos >= start && cyclePos < end) {
-      index = i;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const start = offsets[mid];
+    const end = start + frames[mid].frameDurationMs;
+    if (cyclePos < start) {
+      high = mid - 1;
+    } else if (cyclePos >= end) {
+      low = mid + 1;
+    } else {
+      index = mid;
       break;
     }
   }
 
   const currentFrame = frames[index];
-  const prevIndex = (index - 1 + frames.length) % frames.length;
+  const isFirstFrameOfFirstCycle = safeElapsed < currentFrame.frameDurationMs;
+  const prevIndex = isFirstFrameOfFirstCycle ? index : (index - 1 + frames.length) % frames.length;
   const previousFrame = frames[prevIndex];
   const timeInFrame = Math.max(0, cyclePos - offsets[index]);
-  const sameFacing = Boolean(previousFrame.flipX) === Boolean(currentFrame.flipX);
-  const morphSpan = Math.min(CROSSFADE_WINDOW_MS, currentFrame.frameDurationMs * 0.45);
-  const rawAlpha = sameFacing && morphSpan > 0 ? Math.min(1, timeInFrame / morphSpan) : 1;
-  const crossfadeAlpha = 1 - (1 - rawAlpha) * (1 - rawAlpha);
-
-  // Smoothly interpolate patrol position across current frame duration without snap-back
-  const p0 = timeline.patrolPositions[index] ?? 0;
-  const nextIndex = (index + 1) % frames.length;
-  const p1 = nextIndex === 0 ? 0 : (timeline.patrolPositions[nextIndex] ?? p0);
   const frameProgress = Math.min(1, timeInFrame / Math.max(1, currentFrame.frameDurationMs));
-  const patrolNorm = p0 + (p1 - p0) * frameProgress;
+  const sameFacing = Boolean(previousFrame.flipX) === Boolean(currentFrame.flipX);
+  const morphSpan = Math.min(CROSSFADE_WINDOW_MS, currentFrame.frameDurationMs * 0.46);
+  const rawAlpha = !isFirstFrameOfFirstCycle && sameFacing && morphSpan > 0
+    ? Math.min(1, timeInFrame / morphSpan)
+    : 1;
+  // Smoothstep easing on frame crossfade
+  const crossfadeAlpha = rawAlpha * rawAlpha * (3 - 2 * rawAlpha);
+
+  // Segment-wide ease-in-out patrol interpolation (zero start/stop velocity jerk)
+  let patrolNorm = timeline.patrolPositions[index] ?? 0;
+  if (currentFrame.moveDir !== 0 && Array.isArray(timeline.walkSegments)) {
+    const seg = timeline.walkSegments.find((s) => index >= s.startIndex && index <= s.endIndex);
+    if (seg) {
+      const u = Math.max(0, Math.min(1, (cyclePos - seg.startMs) / seg.durationMs));
+      const cosineEase = 0.5 - 0.5 * Math.cos(u * Math.PI);
+      const blendedU = u * 0.36 + cosineEase * 0.64;
+      patrolNorm = seg.startPos + (seg.endPos - seg.startPos) * blendedU;
+    } else {
+      const p0 = timeline.patrolPositions[index] ?? 0;
+      const nextIndex = (index + 1) % frames.length;
+      const p1 = nextIndex === 0 ? 0 : (timeline.patrolPositions[nextIndex] ?? p0);
+      patrolNorm = p0 + (p1 - p0) * frameProgress;
+    }
+  }
   const safeMaxPatrol = Math.max(0, Number.isFinite(Number(maxPatrolPx)) ? Number(maxPatrolPx) : 14);
   const translateX = allowPatrol ? patrolNorm * safeMaxPatrol : 0;
 
-  // Distinct silhouette dynamics across SLEEP / CHILL / WORK / TURBO / WAITING / JUMPING
+  const archetype = inferPetArchetype(pet);
+  const isHopper = archetype === "hopper";
+  const hopperJumpScale = isHopper ? 1.18 : 1;
+
   const normalized = normalizePetTimelineState(state);
   const isTurbo = normalized === "turbo" || Number(tps) >= TURBO_ENTER_TPS;
   const isSleeping = normalized === "sleep";
   const isWaiting = normalized === "waiting";
-  const isJumping = normalized === "jumping";
+  const isStandby = normalized === "standby";
   const isRunning = normalized === "running" || isTurbo;
   const workEnergy = Math.min(1, Math.max(0, (Number(tps) || 0) / 16000));
   const isMoving = currentFrame.moveDir !== 0;
+  const onJumpRow = currentFrame.rowIndex === 4;
 
-  const breathPeriod = isJumping
-    ? 300
-    : isMoving
-      ? (isTurbo ? 230 : 310)
-      : isRunning
-        ? 1050
-        : isWaiting
-          ? 920
+  if (onJumpRow) {
+    const jumpPose = sampleRow4JumpPhysics(currentFrame.columnIndex, frameProgress, hopperJumpScale);
+    const shadowScale = Math.max(0.68, Math.min(1.06, 1 - Math.max(0, -jumpPose.y) * 0.019));
+    return {
+      currentFrame,
+      previousFrame,
+      crossfadeAlpha,
+      translateX,
+      translateY: jumpPose.y,
+      scaleX: jumpPose.sx,
+      scaleY: jumpPose.sy,
+      rotateDeg: jumpPose.rot,
+      flipX: Boolean(currentFrame.flipX),
+      shadowScale,
+      ghostOffsetX: 0,
+      ghostAlpha: 0,
+    };
+  }
+
+  const breathPeriod = isMoving
+    ? (isTurbo ? 230 : 300)
+    : isRunning
+      ? 1020
+      : isWaiting
+        ? 880
+        : isStandby
+          ? 2100
           : isSleeping
-            ? 3800
-            : 2900;
+            ? 3900
+            : (isHopper ? 2450 : 2950);
   const breathWave = Math.sin((safeElapsed / breathPeriod) * Math.PI * 2);
-  const swayPeriod = isMoving ? (isTurbo ? 340 : 460) : isSleeping ? 5200 : isWaiting ? 1100 : 3600;
+  const swayPeriod = isMoving ? (isTurbo ? 340 : 440) : isSleeping ? 5400 : isWaiting ? 1050 : isStandby ? 2700 : 3600;
   const swayWave = Math.sin((safeElapsed / swayPeriod) * Math.PI * 2);
 
-  const squashAmp = isJumping
-    ? 0.052
-    : isMoving
-      ? (isTurbo ? 0.036 : 0.026)
-      : isRunning
-        ? 0.02 + workEnergy * 0.015
-        : isWaiting
-          ? 0.024
-          : isSleeping
-            ? 0.018
-            : 0.009;
-  const scaleY = 1 + breathWave * squashAmp;
-  const scaleX = 1 - breathWave * (squashAmp * 0.65);
+  // Synchronize locomotion stride bounce directly to Row 1's 8-column walk cycle (2 steps per 8-frame loop)
+  const stridePhase = isMoving ? (((currentFrame.columnIndex + frameProgress) / 4) % 1) : 0;
+  const strideArc = isMoving ? Math.sin(stridePhase * Math.PI) : 0;
+
+  const squashAmp = isMoving
+    ? (isHopper ? (isTurbo ? 0.044 : 0.034) : (isTurbo ? 0.034 : 0.024))
+    : isRunning
+      ? 0.018 + workEnergy * 0.014
+      : isWaiting
+        ? 0.022
+        : isSleeping
+          ? 0.016
+          : isStandby
+            ? 0.012
+            : 0.008;
+
+  const scaleY = isMoving
+    ? 1 + (strideArc - 0.35) * squashAmp * 1.4
+    : 1 + breathWave * squashAmp;
+  const scaleX = isMoving
+    ? 1 - (strideArc - 0.35) * squashAmp * 0.95
+    : 1 - breathWave * (squashAmp * 0.65);
 
   const rotateAmp = isMoving
-    ? (isTurbo ? 3.4 : 2.5)
+    ? (isHopper ? (isTurbo ? 4.0 : 3.1) : (isTurbo ? 3.2 : 2.3))
     : isRunning
-      ? 1.9
+      ? 1.7
       : isWaiting
-        ? 2.8
+        ? 2.6
         : normalized === "failed"
-          ? 0.8
+          ? 0.7
           : isSleeping
-            ? 0.45
-            : 0.75;
-  const rotateDeg = swayWave * rotateAmp;
+            ? 0.42
+            : isStandby
+              ? 1.05
+              : 0.72;
+  const rotateDeg = isMoving
+    ? Math.sin(stridePhase * Math.PI * 2) * rotateAmp * (currentFrame.moveDir > 0 ? 1 : -1)
+    : swayWave * rotateAmp;
 
   // Waiting gets an unmistakable double-hop attention knock every 2.2 seconds
   const waitPhase = (safeElapsed % 2200) / 2200;
   const waitHop = isWaiting && waitPhase < 0.28
-    ? -Math.abs(Math.sin((waitPhase / 0.28) * Math.PI * 2)) * 6.5
+    ? -Math.abs(Math.sin((waitPhase / 0.28) * Math.PI * 2)) * (isHopper ? 7.8 : 6.2)
     : 0;
 
-  const hop = isJumping
-    ? -Math.abs(Math.sin((safeElapsed / 340) * Math.PI)) * 12
-    : isWaiting
-      ? waitHop + (1 - breathWave) * -0.8
-      : isMoving
-        ? -Math.abs(Math.sin((safeElapsed / (isTurbo ? 210 : 270)) * Math.PI)) * (isTurbo ? 5.2 : 3.6)
-        : isSleeping
-          ? (1 - breathWave) * -0.4
-          : (1 - breathWave) * (isRunning ? -1.6 : -0.6);
-  const translateY = hop;
-  const shadowScale = Math.max(0.72, Math.min(1.08, 1 - Math.max(0, -translateY) * 0.018 - breathWave * 0.022));
+  const strideHeight = isHopper
+    ? (isTurbo ? 7.2 : 5.4)
+    : (isTurbo ? 4.8 : 3.3);
+  const translateY = isWaiting
+    ? waitHop + (1 - breathWave) * -0.75
+    : isMoving
+      ? -strideArc * strideHeight
+      : isSleeping
+        ? (1 - breathWave) * -0.38
+        : (1 - breathWave) * (isRunning ? -1.45 : isStandby ? -0.85 : -0.55);
+
+  const shadowScale = Math.max(0.7, Math.min(1.08, 1 - Math.max(0, -translateY) * 0.018 - breathWave * 0.02));
 
   // Subtle trailing afterimage when sprinting in TURBO mode
   const ghostOffsetX = isTurbo && isMoving ? (currentFrame.moveDir > 0 ? -11 : 11) : 0;
-  const ghostAlpha = isTurbo && isMoving ? 0.26 : 0;
+  const ghostAlpha = isTurbo && isMoving ? 0.25 : 0;
 
   return {
     currentFrame,

@@ -3,7 +3,11 @@ import { shouldReduceKioskMotion } from "./kiosk-motion.mjs";
 const LEGACY_PET_ID = "ledger-owl";
 const LEGACY_PET_HASH = "783854af87d6ee8639843ca7812917e062345b0095d43f9be5ea2374a41ada6c";
 const LEGACY_PET_URL = "/pets/ledger-owl/spritesheet.webp";
+export const DEFAULT_V2_PET_ID = "ledger-owl";
+export const DEFAULT_V2_PET_HASH = "e90f5ed1271bc6de6614b2998dea788fb6a0fb3ca9886ae471149c5e56dab95a";
+export const DEFAULT_V2_PET_URL = "/pets/ledger-owl/spritesheet-v2.webp";
 const CONTENT_ADDRESSED_URL = /^\/api\/v1\/pets\/[a-f0-9]{64}(?:\.webp)?$/;
+const BUNDLED_PET_URLS = new Set([LEGACY_PET_URL, DEFAULT_V2_PET_URL]);
 const CODEX_IDLE_DURATION_SCALE = 6;
 
 export const PET_ANIMATIONS = Object.freeze({
@@ -35,12 +39,23 @@ export function selectedMachineIdForFollowMode(selectedMachineId, displayedMachi
 export function resolvePetSpriteUrl(pet) {
   if (!pet) return null;
   if (
+    pet.id === DEFAULT_V2_PET_ID
+    && (pet.assetHash === DEFAULT_V2_PET_HASH || (Number(pet.spriteVersionNumber) === 2 && !pet.assetHash))
+  ) {
+    const assetUrl = String(pet.assetUrl || "");
+    if (/^https?:\/\//i.test(assetUrl) && pet.assetUrlTrustedOrigin === true) {
+      return assetUrl;
+    }
+    return DEFAULT_V2_PET_URL;
+  }
+  if (
     pet.id === LEGACY_PET_ID
     && (!pet.assetHash || pet.assetHash === LEGACY_PET_HASH)
   ) {
     return LEGACY_PET_URL;
   }
   const assetUrl = String(pet.assetUrl || "");
+  if (BUNDLED_PET_URLS.has(assetUrl)) return assetUrl;
   const relativeAsset = /^\/(?!\/)/.test(assetUrl);
   const trustedAbsoluteAsset = /^https?:\/\//i.test(assetUrl)
     && pet.assetUrlTrustedOrigin === true;
@@ -51,6 +66,9 @@ export function resolvePetSpriteUrl(pet) {
   } catch {
     candidate = null;
   }
+  if (candidate && BUNDLED_PET_URLS.has(candidate.pathname) && trustedAbsoluteAsset) {
+    return assetUrl;
+  }
   const contentAddressed = candidate
     && CONTENT_ADDRESSED_URL.test(candidate.pathname)
     && candidate.pathname.replace(/\.webp$/, "").endsWith(`/${pet.assetHash}`);
@@ -58,6 +76,81 @@ export function resolvePetSpriteUrl(pet) {
     return assetUrl;
   }
   return null;
+}
+
+function isLegacyBundledOwl(pet) {
+  return Boolean(
+    pet
+    && pet.id === LEGACY_PET_ID
+    && Number(pet.spriteVersionNumber || 1) === 1
+    && (!pet.assetHash || pet.assetHash === LEGACY_PET_HASH),
+  );
+}
+
+function deriveFallbackPetState(machine) {
+  if (machine?.status === "error") return "failed";
+  if (machine?.status === "stale") return "waiting";
+  if (machine?.pet?.state) return machine.pet.state;
+  const tps = Math.max(0, Number(machine?.oneMinute?.tps) || 0);
+  const sessions = Math.max(0, Number(machine?.activeSessions) || 0);
+  const requests = Math.max(0, Number(machine?.oneMinute?.requests) || 0);
+  return tps > 0 && (sessions > 0 || requests > 0) ? "running" : "idle";
+}
+
+/**
+ * Resolves the effective companion pet & sprite URL for a connected computer:
+ * - Strictly preserves every computer's own custom pet species/identity (e.g. Rabbit, Fox, Owl),
+ *   across both v1 (9-row) and v2 (11-row) atlases, never overwriting with another host's pet,
+ *   even while `spriteUrl` is `null` during an in-flight WebP upload.
+ * - Upgrades only the factory-bundled v1 Ledger Owl hash to the v2 Ledger Owl sheet.
+ * - Equips truly unconfigured (`pet: null`) headless hosts with the built-in v2 companion.
+ */
+export function resolveDisplayPet(machine) {
+  if (!machine) return { pet: null, spriteUrl: null };
+  const rawPet = machine.pet || null;
+  const baseUrl = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL
+    ? String(import.meta.env.BASE_URL).replace(/\/$/, "")
+    : "";
+  const fallbackUrl = `${baseUrl}${DEFAULT_V2_PET_URL}`;
+
+  if (rawPet) {
+    if (isLegacyBundledOwl(rawPet)) {
+      return {
+        pet: {
+          ...rawPet,
+          id: DEFAULT_V2_PET_ID,
+          displayName: rawPet.displayName || "Ledger Owl",
+          spriteVersionNumber: 2,
+          assetHash: DEFAULT_V2_PET_HASH,
+          assetUrl: fallbackUrl,
+          state: deriveFallbackPetState(machine),
+          stateSince: rawPet.stateSince || machine.generatedAt || new Date().toISOString(),
+        },
+        spriteUrl: fallbackUrl,
+      };
+    }
+    const directUrl = resolvePetSpriteUrl(rawPet);
+    return {
+      pet: {
+        ...rawPet,
+        state: deriveFallbackPetState(machine),
+      },
+      spriteUrl: directUrl,
+    };
+  }
+
+  return {
+    pet: {
+      id: DEFAULT_V2_PET_ID,
+      displayName: "Ledger Owl",
+      spriteVersionNumber: 2,
+      assetHash: DEFAULT_V2_PET_HASH,
+      assetUrl: fallbackUrl,
+      state: deriveFallbackPetState(machine),
+      stateSince: machine.generatedAt || new Date().toISOString(),
+    },
+    spriteUrl: fallbackUrl,
+  };
 }
 
 export function petSpriteKey(machine, pet) {

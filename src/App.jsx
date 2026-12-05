@@ -44,7 +44,7 @@ import {
   petAnimationForState,
   petSpriteGrid,
   petSpriteKey,
-  resolvePetSpriteUrl,
+  resolveDisplayPet,
   selectDisplayMachine,
   selectedMachineIdForFollowMode,
   shouldReducePetMotion,
@@ -107,6 +107,7 @@ const FLEET_COCKPIT_NAME = "OPL Fleet Cockpit";
 const FLEET_GATEWAY_NAME = "OPL Fleet Telemetry Gateway";
 const FLEET_AGENT_NAME = "OPL Fleet Agent";
 const CONNECTION_STALE_GRACE_MS = 5_000;
+const STATUS_CACHE_PERSIST_MS = 10_000;
 const DISPLAY_CONNECTION = displayConnectionConfiguration();
 const PET_STATE_LABELS = {
   idle: "IDLE",
@@ -159,6 +160,48 @@ const EMPTY_STATUS = {
   daily: null,
   machines: [],
 };
+
+// Cached Intl formatters & singleton stage images to eliminate per-render / per-switch allocations
+const COMPACT_NUM_FMT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const METRIC_NUM_FMT = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const TPS_INT_FMT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const TPS_DEC_FMT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const TIME_HM_FORMATTERS = new Map();
+const TIME_HMS_FORMATTERS = new Map();
+const DATE_FORMATTERS = new Map();
+const HOUR_FORMATTERS = new Map();
+
+let sharedStageAssets = null;
+function getSharedStageAssets() {
+  if (sharedStageAssets || typeof Image !== "function") {
+    return sharedStageAssets || { operatorWorkbench: null, fleetWorkstation: null };
+  }
+  const assets = { operatorWorkbench: null, fleetWorkstation: null };
+  const baseUrl = import.meta.env?.BASE_URL || "/";
+  const operatorImg = new Image();
+  operatorImg.decoding = "async";
+  operatorImg.onload = () => { assets.operatorWorkbench = operatorImg; };
+  operatorImg.src = `${baseUrl}load/operator-workbench.webp`;
+
+  const fleetImg = new Image();
+  fleetImg.decoding = "async";
+  fleetImg.onload = () => { assets.fleetWorkstation = fleetImg; };
+  fleetImg.src = `${baseUrl}load/fleet-workstation.webp`;
+
+  sharedStageAssets = assets;
+  return assets;
+}
+
+function getCachedDateTimeFormatter(cache, timeZone, locale, options) {
+  const key = String(timeZone || "Asia/Shanghai");
+  let fmt = cache.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, { ...options, timeZone: key });
+    if (cache.size > 16) cache.clear();
+    cache.set(key, fmt);
+  }
+  return fmt;
+}
 
 export function App() {
   const pairingMatch = location.pathname.match(/^\/pair\/([a-zA-Z0-9_-]{32,80})$/);
@@ -281,7 +324,31 @@ function useStatus(statusEndpoint = "/api/v1/status") {
   const [rttMs, setRttMs] = useState(null);
   const [tickerEntries, setTickerEntries] = useState([]);
   const lastSuccessAt = useRef(0);
+  const lastCachePersistAt = useRef(0);
+  const cacheDirtyRef = useRef(false);
   const latestStatusRef = useRef(cached || EMPTY_STATUS);
+
+  const flushCachedStatus = useCallback(() => {
+    if (!cacheDirtyRef.current) return;
+    cacheDirtyRef.current = false;
+    lastCachePersistAt.current = Date.now();
+    try {
+      localStorage.setItem("home-status-last", JSON.stringify(latestStatusRef.current));
+    } catch { /* ignore storage quota */ }
+  }, []);
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flushCachedStatus();
+    };
+    window.addEventListener("pagehide", flushCachedStatus);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      flushCachedStatus();
+      window.removeEventListener("pagehide", flushCachedStatus);
+      document.removeEventListener("visibilitychange", onHide);
+    };
+  }, [flushCachedStatus]);
 
   const applyIncoming = useCallback((rawPayload, nextTransport, measuredRtt = null) => {
     const next = resolveStatusAssetURLs(rawPayload, statusEndpoint);
@@ -290,19 +357,21 @@ function useStatus(statusEndpoint = "/api/v1/status") {
       timeZone: merged.site?.timeZone || "Asia/Shanghai",
     });
     latestStatusRef.current = merged;
-    try {
-      localStorage.setItem("home-status-last", JSON.stringify(merged));
-    } catch { /* ignore storage quota */ }
+    cacheDirtyRef.current = true;
+    const now = Date.now();
+    if (now - lastCachePersistAt.current >= STATUS_CACHE_PERSIST_MS) {
+      flushCachedStatus();
+    }
     setStatus(merged);
-    lastSuccessAt.current = Date.now();
-    setLastArrivalAt(lastSuccessAt.current);
+    lastSuccessAt.current = now;
+    setLastArrivalAt(now);
     setConnection("live");
     setTransport(nextTransport);
     if (measuredRtt !== null) setRttMs(measuredRtt);
     if (entry) {
       setTickerEntries((prev) => [entry, ...prev].slice(0, 6));
     }
-  }, [statusEndpoint]);
+  }, [flushCachedStatus, statusEndpoint]);
 
   useEffect(() => {
     let stopped = false;
@@ -359,8 +428,9 @@ function useStatus(statusEndpoint = "/api/v1/status") {
           }
         } finally {
           if (!stopped && (!eventSource || eventSource.readyState !== 1)) {
+            const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
             const active = (latestStatusRef.current?.fleet?.oneMinuteTps || 0) > 0;
-            schedulePoll(active ? 1500 : 2500);
+            schedulePoll(hidden ? 6000 : active ? 1500 : 2500);
           }
         }
       }, delayMs);
@@ -436,6 +506,7 @@ function Dashboard({ statusState, displayConnection }) {
   const { status, connection, transport, lastArrivalAt, rttMs, tickerEntries } = statusState;
   const isKioskUa = typeof navigator !== "undefined" && navigator.userAgent.includes("AmbientOpsKiosk/");
   const isCompactDesk = useIsCompactDesk();
+  const documentVisible = useDocumentVisible();
 
   const [view, setView] = useState(() => initialView(displayConnection));
   const [displayScope, setDisplayScope] = useState(() => {
@@ -501,7 +572,8 @@ function Dashboard({ statusState, displayConnection }) {
   const fleet = fleetForStatus(status);
   const palette = useMemo(() => themeCanvasPalette(theme), [theme]);
   const prefersReducedMotion = usePrefersReducedMotion();
-  const reduceMotion = motionPaused || shouldReduceKioskMotion(navigator.userAgent, prefersReducedMotion);
+  const effectivePaused = motionPaused || !documentVisible;
+  const reduceMotion = effectivePaused || shouldReduceKioskMotion(navigator.userAgent, prefersReducedMotion);
 
   const attention = useMemo(() => findAttentionMachine(status.machines), [status.machines]);
   const waitingMachine = attention?.kind === "waiting" ? attention.machine : null;
@@ -511,7 +583,7 @@ function Dashboard({ statusState, displayConnection }) {
   const prevHasWorkRef = useRef(hasLiveWork);
   const hasConstrained = status.machines.some((m) => m.status === "live" && m.cpuPercent !== null && m.cpuPercent >= 88);
 
-  // Schmitt-trigger Pet 5-act state resolution across all machines
+  // Schmitt-trigger Pet 5-act state resolution across all connected computers
   const petActs = useMemo(() => {
     const nowMs = Date.now();
     const localHour = currentHourInZone(status.site?.timeZone);
@@ -535,7 +607,6 @@ function Dashboard({ statusState, displayConnection }) {
     return map;
   }, [actTick, audioEnabled, isKioskUa, status.machines, status.site?.timeZone]);
 
-  // Ensure short `done` celebration transitions cleanly back to `chill` even if no SSE packet arrives
   useEffect(() => {
     let earliestExpiry = Number.POSITIVE_INFINITY;
     const nowMs = Date.now();
@@ -574,9 +645,9 @@ function Dashboard({ statusState, displayConnection }) {
     if (immersive) revealCapsule();
   }, [immersive, revealCapsule]);
 
-  const cycleSkin = useCallback(() => {
+  const cycleSkin = useCallback((step = 1) => {
     setVibeSkin((current) => {
-      const next = nextVibeSkin(current);
+      const next = nextVibeSkin(current, step);
       showToast(`STAGE · ${VIBE_SKIN_LABELS[next]}`);
       return next;
     });
@@ -754,7 +825,7 @@ function Dashboard({ statusState, displayConnection }) {
       } else if (event.key === "ArrowLeft") {
         switchBy(-1);
       } else if (event.key.toLowerCase() === "s") {
-        cycleSkin();
+        cycleSkin(event.shiftKey ? -1 : 1);
       } else if (event.key.toLowerCase() === "t") {
         cycleTheme();
       } else if (event.key.toLowerCase() === "i") {
@@ -942,10 +1013,10 @@ function Dashboard({ statusState, displayConnection }) {
             onDrillMachine={(machineId) => drillToHost(machineId)}
             onBackToFleet={backToFleet}
             vibeSkin={vibeSkin}
-            onCycleSkin={cycleSkin}
+            onCycleSkin={() => cycleSkin(1)}
             palette={palette}
             reduceMotion={reduceMotion}
-            paused={motionPaused}
+            paused={effectivePaused}
             lastArrivalAt={lastArrivalAt}
             tickerEntries={tickerEntries}
           />
@@ -960,7 +1031,7 @@ function Dashboard({ statusState, displayConnection }) {
             selected={selectedMachine}
             palette={palette}
             reduceMotion={reduceMotion}
-            paused={motionPaused}
+            paused={effectivePaused}
             lastArrivalAt={lastArrivalAt}
             onMachine={goToMachine}
             onAllMachines={() => navigateView("machines", true)}
@@ -978,7 +1049,7 @@ function Dashboard({ statusState, displayConnection }) {
             onFocus={goToMachine}
             palette={palette}
             reduceMotion={reduceMotion}
-            paused={motionPaused}
+            paused={effectivePaused}
             lastArrivalAt={lastArrivalAt}
           />
         ) : null}
@@ -997,7 +1068,7 @@ function Dashboard({ statusState, displayConnection }) {
             onSelectHost={(machineId) => drillToHost(machineId)}
             palette={palette}
             reduceMotion={reduceMotion}
-            paused={motionPaused}
+            paused={effectivePaused}
           />
         ) : null}
 
@@ -1010,7 +1081,7 @@ function Dashboard({ statusState, displayConnection }) {
             selected={selectedMachine}
             theme={theme}
             isKioskUa={isKioskUa}
-            paused={motionPaused}
+            paused={effectivePaused}
           />
         ) : null}
       </main>
@@ -1023,7 +1094,7 @@ function Dashboard({ statusState, displayConnection }) {
           displayScope={displayScope}
           onDisplayScope={(s) => { setDisplayScope(s); revealCapsule(); }}
           vibeSkin={vibeSkin}
-          onCycleSkin={() => { cycleSkin(); revealCapsule(); }}
+          onCycleSkin={() => { cycleSkin(1); revealCapsule(); }}
           theme={theme}
           onCycleTheme={() => { cycleTheme(); revealCapsule(); }}
           autoDirector={autoDirector}
@@ -1041,7 +1112,7 @@ function Dashboard({ statusState, displayConnection }) {
           connection={connection}
           transport={transport}
           vibeSkin={vibeSkin}
-          onCycleSkin={cycleSkin}
+          onCycleSkin={() => cycleSkin(1)}
           autoDirector={autoDirector}
           onToggleAutoDirector={() => setAutoDirector((p) => !p)}
           audioEnabled={audioEnabled}
@@ -1102,7 +1173,7 @@ function ImmersiveBar({
   onReveal,
   onOpenHud,
 }) {
-  const now = useClock(1000);
+  const now = useMinuteClock();
   const displayStatus = connection === "live" ? status.overallStatus : "stale";
   return (
     <header className="immersive-bar">
@@ -1163,7 +1234,7 @@ function Header({
   onToggleImmersive,
   onOpenHud,
 }) {
-  const now = useClock();
+  const now = useMinuteClock();
   const direct = status.provider?.scope === "machine";
   return (
     <header className="top-header">
@@ -1322,7 +1393,7 @@ function VibeView({
   ]);
 
   const latestTicker = tickerEntries[0]?.text
-    || `${totalNodes} NODES ONLINE · ${Math.round(tps).toLocaleString()} TOK/S · ${cache}% CACHE`;
+    || `${totalNodes} NODES ONLINE · ${TPS_INT_FMT.format(Math.round(tps))} TOK/S · ${cache}% CACHE`;
 
   return (
     <section className={`vibe-view load-state-${state.id}`}>
@@ -1364,7 +1435,7 @@ function VibeView({
               type="button"
               className="skin-cycle-pill"
               onClick={onCycleSkin}
-              title="Cycle Vibe stage skin (or double-tap stage)"
+              title="Cycle Vibe stage skin (S / Shift+S / double-tap stage)"
             >
               <Sparkles size={12} />
               <span>{VIBE_SKIN_LABELS[vibeSkin]}</span>
@@ -1505,6 +1576,11 @@ function HarnessPills({ harnesses }) {
   );
 }
 
+function lerpScalar(current, target, alpha) {
+  const c = Number.isFinite(current) ? current : target;
+  return Math.abs(target - c) < 0.002 ? target : c + (target - c) * alpha;
+}
+
 function VibeStageCanvas({
   visual,
   palette,
@@ -1520,6 +1596,18 @@ function VibeStageCanvas({
   const arrivalRef = useRef(lastArrivalAt);
   const hitTargetsRef = useRef([]);
   const tapStartRef = useRef(null);
+  const startedAtRef = useRef(null);
+  const sizeRef = useRef({ width: 0, height: 0 });
+  const repaintNowRef = useRef(null);
+  const skinSwitchAtRef = useRef(-1);
+  const prevSkinRef = useRef(visual.skin);
+  const smoothRef = useRef(null);
+
+  if (prevSkinRef.current !== visual.skin) {
+    prevSkinRef.current = visual.skin;
+    skinSwitchAtRef.current = performance.now();
+  }
+
   visualRef.current = visual;
   paletteRef.current = palette;
   arrivalRef.current = lastArrivalAt;
@@ -1531,9 +1619,76 @@ function VibeStageCanvas({
     const context = canvas.getContext("2d");
     if (!context) return undefined;
 
-    let width = 0;
-    let height = 0;
-    const startedAt = performance.now();
+    if (startedAtRef.current === null) {
+      startedAtRef.current = performance.now();
+    }
+    const startedAt = startedAtRef.current;
+    const assets = getSharedStageAssets();
+    let lastSmoothAt = startedAt;
+
+    const buildSmoothedVisual = (now, snap = false) => {
+      const raw = visualRef.current;
+      const dt = Math.max(0, Math.min(250, now - lastSmoothAt));
+      lastSmoothAt = now;
+      const k = snap || dt <= 0 ? 1 : (1 - Math.exp(-dt / 210));
+      const rawTps = Number(raw.tps) || 0;
+
+      if (!smoothRef.current) {
+        smoothRef.current = {
+          score: Number(raw.score) || 0,
+          activity: Number(raw.activity) || 0,
+          tps: rawTps,
+          nodeIntensities: new Map(),
+        };
+      }
+      const sm = smoothRef.current;
+      sm.score = rawTps <= 0 ? 0 : lerpScalar(sm.score, Number(raw.score) || 0, k);
+      sm.activity = rawTps <= 0 ? 0 : lerpScalar(sm.activity, Number(raw.activity) || 0, k);
+      sm.tps = rawTps <= 0 ? 0 : lerpScalar(sm.tps, rawTps, k);
+
+      let nodes = raw.nodes;
+      if (Array.isArray(raw.nodes)) {
+        nodes = raw.nodes.map((node) => {
+          const nodeKey = node.machineId || node.id || node.name;
+          const targetInt = (Number(node.tps) || 0) <= 0 ? 0 : (Number(node.intensity) || 0);
+          const nextInt = targetInt <= 0
+            ? 0
+            : lerpScalar(sm.nodeIntensities.get(nodeKey) ?? targetInt, targetInt, k);
+          sm.nodeIntensities.set(nodeKey, nextInt);
+          return nextInt === node.intensity ? node : { ...node, intensity: nextInt };
+        });
+      }
+
+      const arrivalAgeMs = arrivalRef.current ? Math.max(0, Date.now() - arrivalRef.current) : -1;
+      const skinTransitionAgeMs = skinSwitchAtRef.current > 0 ? Math.max(0, now - skinSwitchAtRef.current) : -1;
+
+      return {
+        ...raw,
+        score: sm.score,
+        activity: sm.activity,
+        tps: rawTps <= 0 ? 0 : Math.max(0.05, sm.tps),
+        nodes,
+        arrivalAgeMs,
+        skinTransitionAgeMs,
+      };
+    };
+
+    const repaintOnce = (now = performance.now(), snap = false) => {
+      const { width, height } = sizeRef.current;
+      if (width <= 1 || height <= 1) return;
+      paintVibeStage(
+        context,
+        width,
+        height,
+        now - startedAt,
+        buildSmoothedVisual(now, snap),
+        assets,
+        paletteRef.current,
+        hitTargetsRef.current,
+      );
+    };
+    repaintNowRef.current = repaintOnce;
+
     const resize = (repaint = false) => {
       const bounds = host.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -1541,72 +1696,50 @@ function VibeStageCanvas({
       const nextCssH = Math.max(1, Math.round(bounds.height));
       const nextBufW = Math.max(1, Math.round(nextCssW * dpr));
       const nextBufH = Math.max(1, Math.round(nextCssH * dpr));
-      const changed = canvas.width !== nextBufW || canvas.height !== nextBufH || width !== nextCssW || height !== nextCssH;
+      const prev = sizeRef.current;
+      const changed = canvas.width !== nextBufW || canvas.height !== nextBufH || prev.width !== nextCssW || prev.height !== nextCssH;
       if (!changed) return;
-      width = nextCssW;
-      height = nextCssH;
+      sizeRef.current = { width: nextCssW, height: nextCssH };
       canvas.width = nextBufW;
       canvas.height = nextBufH;
-      context.setTransform(nextBufW / width, 0, 0, nextBufH / height, 0, 0);
-      if (repaint) {
-        const arrivalAgeMs = arrivalRef.current ? Math.max(0, Date.now() - arrivalRef.current) : -1;
-        paintVibeStage(
-          context,
-          width,
-          height,
-          performance.now() - startedAt,
-          { ...visualRef.current, arrivalAgeMs },
-          assets,
-          paletteRef.current,
-          hitTargetsRef.current,
-        );
-      }
+      context.setTransform(nextBufW / nextCssW, 0, 0, nextBufH / nextCssH, 0, 0);
+      if (repaint) repaintOnce(performance.now(), true);
     };
-    resize(false);
+    resize(true);
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => resize(true)) : null;
     observer?.observe(host);
 
-    const operatorImg = new Image();
-    operatorImg.decoding = "async";
-    operatorImg.src = `${import.meta.env.BASE_URL}load/operator-workbench.webp`;
+    return () => {
+      repaintNowRef.current = null;
+      observer?.disconnect();
+    };
+  }, []);
 
-    const fleetImg = new Image();
-    fleetImg.decoding = "async";
-    fleetImg.src = `${import.meta.env.BASE_URL}load/fleet-workstation.webp`;
-
-    const assets = { operatorWorkbench: null, fleetWorkstation: null };
-    operatorImg.onload = () => { assets.operatorWorkbench = operatorImg; };
-    fleetImg.onload = () => { assets.fleetWorkstation = fleetImg; };
-
+  useEffect(() => {
+    if (paused) {
+      repaintNowRef.current?.(performance.now(), true);
+      return undefined;
+    }
     let frameId = null;
     let lastPaintAt = -Infinity;
 
     const paint = (timestamp) => {
-      const budget = paused ? Number.POSITIVE_INFINITY : reduceMotion ? 110 : 34;
+      const budget = reduceMotion ? 110 : 34;
       if (timestamp - lastPaintAt >= budget || lastPaintAt === -Infinity) {
         lastPaintAt = timestamp;
-        const arrivalAgeMs = arrivalRef.current ? Math.max(0, Date.now() - arrivalRef.current) : -1;
-        paintVibeStage(
-          context,
-          width,
-          height,
-          timestamp - startedAt,
-          { ...visualRef.current, arrivalAgeMs },
-          assets,
-          paletteRef.current,
-          hitTargetsRef.current,
-        );
+        repaintNowRef.current?.(timestamp, reduceMotion);
       }
-      if (!paused) frameId = requestAnimationFrame(paint);
+      frameId = requestAnimationFrame(paint);
     };
-    paint(startedAt);
+    frameId = requestAnimationFrame(paint);
     return () => {
       if (frameId !== null) cancelAnimationFrame(frameId);
-      observer?.disconnect();
-      operatorImg.onload = null;
-      fleetImg.onload = null;
     };
-  }, [paused, reduceMotion, visual.skin, palette]);
+  }, [paused, reduceMotion]);
+
+  useEffect(() => {
+    if (paused) repaintNowRef.current?.(performance.now(), true);
+  }, [paused, visual, palette]);
 
   const onCanvasPointerDown = (event) => {
     tapStartRef.current = { x: event.clientX, y: event.clientY, time: Date.now() };
@@ -2055,6 +2188,10 @@ function MiniSparkline({ values = [], color = "#38d891" }) {
 function PetPedestalCanvas({ stateId, effectiveAct = "chill", activity, localHour, palette, reduceMotion, paused }) {
   const canvasRef = useRef(null);
   const stateRef = useRef({ stateId, effectiveAct, activity, localHour, palette });
+  const startedAtRef = useRef(null);
+  const sizeRef = useRef({ width: 0, height: 0 });
+  const repaintNowRef = useRef(null);
+  const smoothActRef = useRef(Number(activity) || 0);
   stateRef.current = { stateId, effectiveAct, activity, localHour, palette };
 
   useEffect(() => {
@@ -2064,9 +2201,31 @@ function PetPedestalCanvas({ stateId, effectiveAct = "chill", activity, localHou
     const context = canvas.getContext("2d");
     if (!context) return undefined;
 
-    let width = 0;
-    let height = 0;
-    const startedAt = performance.now();
+    if (startedAtRef.current === null) {
+      startedAtRef.current = performance.now();
+    }
+    const startedAt = startedAtRef.current;
+    let lastSmoothAt = startedAt;
+
+    const repaintOnce = (now = performance.now(), snap = false) => {
+      const { width, height } = sizeRef.current;
+      if (width <= 1 || height <= 1) return;
+      const dt = Math.max(0, Math.min(250, now - lastSmoothAt));
+      lastSmoothAt = now;
+      const rawAct = Number(stateRef.current.activity) || 0;
+      const k = snap || dt <= 0 ? 1 : (1 - Math.exp(-dt / 220));
+      smoothActRef.current = lerpScalar(smoothActRef.current, rawAct, k);
+      paintPetPedestal(
+        context,
+        width,
+        height,
+        now - startedAt,
+        { ...stateRef.current, activity: smoothActRef.current },
+        stateRef.current.palette,
+      );
+    };
+    repaintNowRef.current = repaintOnce;
+
     const resize = (repaint = false) => {
       const bounds = host.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -2074,37 +2233,49 @@ function PetPedestalCanvas({ stateId, effectiveAct = "chill", activity, localHou
       const nextCssH = Math.max(1, Math.round(bounds.height));
       const nextBufW = Math.max(1, Math.round(nextCssW * dpr));
       const nextBufH = Math.max(1, Math.round(nextCssH * dpr));
-      const changed = canvas.width !== nextBufW || canvas.height !== nextBufH || width !== nextCssW || height !== nextCssH;
+      const prev = sizeRef.current;
+      const changed = canvas.width !== nextBufW || canvas.height !== nextBufH || prev.width !== nextCssW || prev.height !== nextCssH;
       if (!changed) return;
-      width = nextCssW;
-      height = nextCssH;
+      sizeRef.current = { width: nextCssW, height: nextCssH };
       canvas.width = nextBufW;
       canvas.height = nextBufH;
-      context.setTransform(nextBufW / width, 0, 0, nextBufH / height, 0, 0);
-      if (repaint) {
-        paintPetPedestal(context, width, height, performance.now() - startedAt, stateRef.current, stateRef.current.palette);
-      }
+      context.setTransform(nextBufW / nextCssW, 0, 0, nextBufH / nextCssH, 0, 0);
+      if (repaint) repaintOnce(performance.now(), true);
     };
-    resize(false);
+    resize(true);
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => resize(true)) : null;
     observer?.observe(host);
 
+    return () => {
+      repaintNowRef.current = null;
+      observer?.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (paused) {
+      repaintNowRef.current?.(performance.now(), true);
+      return undefined;
+    }
     let frameId = null;
     let lastPaintAt = -Infinity;
     const paint = (timestamp) => {
-      const budget = paused ? Number.POSITIVE_INFINITY : reduceMotion ? 120 : 36;
+      const budget = reduceMotion ? 120 : 36;
       if (timestamp - lastPaintAt >= budget || lastPaintAt === -Infinity) {
         lastPaintAt = timestamp;
-        paintPetPedestal(context, width, height, timestamp - startedAt, stateRef.current, stateRef.current.palette);
+        repaintNowRef.current?.(timestamp, reduceMotion);
       }
-      if (!paused) frameId = requestAnimationFrame(paint);
+      frameId = requestAnimationFrame(paint);
     };
-    paint(startedAt);
+    frameId = requestAnimationFrame(paint);
     return () => {
       if (frameId !== null) cancelAnimationFrame(frameId);
-      observer?.disconnect();
     };
-  }, [paused, reduceMotion, stateId, effectiveAct, localHour, palette]);
+  }, [paused, reduceMotion]);
+
+  useEffect(() => {
+    if (paused) repaintNowRef.current?.(performance.now(), true);
+  }, [paused, stateId, effectiveAct, activity, localHour, palette]);
 
   return <canvas ref={canvasRef} className="pet-pedestal-canvas" aria-hidden="true" />;
 }
@@ -2112,7 +2283,7 @@ function PetPedestalCanvas({ stateId, effectiveAct = "chill", activity, localHou
 function FleetPetView({ status, machines, fleet, petActs, timeZone, reduceMotion, paused, onSelectHost }) {
   const localHour = currentHourInZone(timeZone);
   const dampedFleetTps = useDampedNumber(fleet.oneMinuteTps, { reduceMotion, paused });
-  const featured = [...machines]
+  const featured = useMemo(() => [...machines]
     .sort((left, right) => {
       const leftWait = left.status === "live" && left.pet?.state === "waiting" ? -1 : 0;
       const rightWait = right.status === "live" && right.pet?.state === "waiting" ? -1 : 0;
@@ -2121,47 +2292,70 @@ function FleetPetView({ status, machines, fleet, petActs, timeZone, reduceMotion
       const difference = (statusRank[left.status] ?? 3) - (statusRank[right.status] ?? 3);
       return difference || effectiveHostTps(right) - effectiveHostTps(left);
     })
-    .slice(0, 4);
+    .slice(0, 6), [machines]);
   const overflow = Math.max(0, machines.length - featured.length);
+  const colsClass = featured.length >= 5 ? "cols-3" : "cols-2";
+  const showSummaryCard = featured.length === 3 || featured.length === 5;
 
   return (
     <section className="pet-view fleet-pet-view">
       <div className="pet-stage fleet-pet-stage">
-        <div className="fleet-pet-grid">
+        <div className={`fleet-pet-grid ${colsClass} count-${featured.length}`}>
           {featured.map((machine) => {
-            const pet = machine.pet;
-            const spriteUrl = resolvePetSpriteUrl(pet);
+            const { pet, spriteUrl } = resolveDisplayPet(machine);
             const resolved = petActs?.get(machine.machineId) || resolveEffectivePetAct(machine, null, { localHour });
             const energyPct = resolved.act === "waiting"
               ? 100
               : Math.min(100, Math.round(Math.sqrt(resolved.tps / 16_000) * 100));
+            const harnessColors = machine.harnesses && typeof machine.harnesses === "object"
+              ? Object.entries(machine.harnesses)
+                .filter(([, m]) => (Number(m?.tps) || 0) > 0 || (Number(m?.activeSessions) || 0) > 0)
+                .slice(0, 3)
+                .map(([k]) => harnessPresentation(k))
+              : [];
+            const petTitle = pet?.displayName ? compactHostLabel(pet.displayName, 11) : null;
             return (
               <button
                 type="button"
                 className={`fleet-pet-node ${machine.status} act-${resolved.act}`}
                 key={machine.machineId}
                 onClick={() => onSelectHost?.(machine.machineId)}
-                title={`Inspect ${machine.machineName}`}
+                title={`Inspect ${machine.machineName}${pet?.displayName ? ` (${pet.displayName})` : ""}`}
               >
                 {pet && spriteUrl ? (
                   <PetSprite
                     key={petSpriteKey(machine, pet)}
                     pet={pet}
                     effectiveAct={resolved.act}
+                    timelineState={resolved.timelineState}
                     machineName={machine.machineName}
                     spriteUrl={spriteUrl}
                     tps={resolved.tps}
+                    allowPatrol
+                    compactPatrol
                     paused={paused}
                     interactive={false}
                   />
                 ) : (
-                  <div className="fleet-pet-machine" aria-hidden="true"><Monitor /></div>
+                  <div className="fleet-pet-machine" aria-hidden="true">
+                    {pet ? <Bird /> : <Monitor />}
+                  </div>
                 )}
                 <div className="fleet-pet-meta">
-                  <strong>{machine.machineName}</strong>
-                  <span>{formatTps(resolved.tps)} t/s · {resolved.label}</span>
+                  <div className="fleet-pet-title-row">
+                    <strong>{machine.machineName}</strong>
+                    {harnessColors.length > 0 ? (
+                      <span className="fleet-pet-dots" aria-hidden="true">
+                        {harnessColors.map((h) => (
+                          <i key={h.short} style={{ background: h.color }} title={h.label} />
+                        ))}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span>{formatTps(resolved.tps)} t/s · {pet && !spriteUrl ? "SYNCING" : resolved.label}</span>
                   <small>
-                    {resolved.sessions > 0 ? `×${resolved.sessions}` : "0 sess"}
+                    {petTitle ? `${petTitle} · ` : ""}
+                    {resolved.sessions > 0 ? `×${resolved.sessions}` : "idle"}
                     {" · "}
                     {machine.oneMinute?.requests || 0} rpm
                   </small>
@@ -2172,7 +2366,7 @@ function FleetPetView({ status, machines, fleet, petActs, timeZone, reduceMotion
               </button>
             );
           })}
-          {featured.length === 3 ? (
+          {showSummaryCard ? (
             <div className="fleet-pet-node fleet-pet-summary-card">
               <div className="fleet-pet-summary-head">
                 <Sparkles size={14} />
@@ -2217,7 +2411,7 @@ function HostPetView({
   reduceMotion,
   paused,
 }) {
-  useClock(60_000);
+  useMinuteClock();
   const localHour = currentHourInZone(timeZone);
   const resolvedAct = selected
     ? (petAct || resolveEffectivePetAct(selected, null, { localHour }))
@@ -2226,8 +2420,7 @@ function HostPetView({
   const dampedTps = useDampedNumber(hostTps, { reduceMotion, paused });
 
   if (!selected) return <section className="pet-view"><EmptyState /></section>;
-  const pet = selected.pet;
-  const spriteUrl = resolvePetSpriteUrl(pet);
+  const { pet, spriteUrl } = resolveDisplayPet(selected);
   const petState = pet?.state || "idle";
   const effectiveAct = resolvedAct?.act || petState;
   const load = machineLoadPresentation({ ...selected, oneMinute: { ...selected.oneMinute, tps: hostTps } });
@@ -2267,6 +2460,7 @@ function HostPetView({
               key={petSpriteKey(selected, pet)}
               pet={pet}
               effectiveAct={effectiveAct}
+              timelineState={resolvedAct?.timelineState}
               machineName={selected.machineName}
               spriteUrl={spriteUrl}
               tps={hostTps}
@@ -2284,7 +2478,7 @@ function HostPetView({
         ) : pet ? (
           <div className="pet-empty">
             <Bird size={48} />
-            <strong>Syncing pet</strong>
+            <strong>Syncing {pet.displayName || "pet"}</strong>
             <span>{selected.machineName}</span>
           </div>
         ) : (
@@ -2369,7 +2563,7 @@ function PetStatusBubble({ bubble }) {
 }
 
 function ChronoView({ status, fleet, codex, displayScope, selected, theme = "obsidian", isKioskUa, paused }) {
-  const now = useClock(1000);
+  const now = useAlignedSecondClock(paused);
   const shift = isKioskUa && !paused ? burnInShiftOffset(now.valueOf()) : { x: 0, y: 0 };
   const daily = status.daily;
   const activeTps = displayScope === "fleet" ? fleet.oneMinuteTps : (selected ? effectiveHostTps(selected) : 0);
@@ -2377,23 +2571,11 @@ function ChronoView({ status, fleet, codex, displayScope, selected, theme = "obs
   const timeZone = status.site?.timeZone || "Asia/Shanghai";
   const peakClock = formatPeakClock(daily?.peakAt, timeZone);
 
-  const [hh, mm, rawSec] = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-    timeZone,
-  }).format(now).split(":");
+  const [hh, mm, rawSec] = formatHmsInZone(now, timeZone).split(":");
   const hourInt = (Number.parseInt(hh, 10) || 0) % 24;
   const hm = `${String(hourInt).padStart(2, "0")}:${mm}`;
   const sec = String(rawSec || "00").padStart(2, "0");
-  const dateLabel = new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    weekday: "short",
-    timeZone,
-  }).format(now).toUpperCase();
+  const dateLabel = formatDateInZone(now, timeZone);
 
   return (
     <section className={`chrono-view theme-${theme} ${working ? "is-working" : "is-standby"}`}>
@@ -2448,36 +2630,42 @@ function ChronoView({ status, fleet, codex, displayScope, selected, theme = "obs
 }
 
 function DotMatrixClock({ hm, sec }) {
-  const chars = [...hm];
-  const cell = 7.5;
-  const gapChar = 10;
-  let cursorX = 0;
-  const dots = [];
-  for (let idx = 0; idx < chars.length; idx += 1) {
-    const ch = chars[idx];
-    const glyph = DOT_FONT_5X7[ch] || DOT_FONT_5X7["0"];
-    const cols = glyph[0].length;
-    for (let r = 0; r < 7; r += 1) {
-      for (let c = 0; c < cols; c += 1) {
-        const lit = glyph[r][c] === "1";
-        dots.push({
-          key: `${idx}-${r}-${c}`,
-          cx: cursorX + c * cell + cell * 0.5,
-          cy: r * cell + cell * 0.5,
-          r: lit ? cell * 0.38 : cell * 0.16,
-          lit,
-          accent: ch === ":",
-        });
+  const layout = useMemo(() => {
+    const chars = [...hm];
+    const cell = 7.5;
+    const gapChar = 10;
+    let cursorX = 0;
+    const dots = [];
+    for (let idx = 0; idx < chars.length; idx += 1) {
+      const ch = chars[idx];
+      const glyph = DOT_FONT_5X7[ch] || DOT_FONT_5X7["0"];
+      const cols = glyph[0].length;
+      for (let r = 0; r < 7; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          const lit = glyph[r][c] === "1";
+          dots.push({
+            key: `${idx}-${r}-${c}`,
+            cx: cursorX + c * cell + cell * 0.5,
+            cy: r * cell + cell * 0.5,
+            r: lit ? cell * 0.38 : cell * 0.16,
+            lit,
+            accent: ch === ":",
+          });
+        }
       }
+      cursorX += cols * cell + gapChar;
     }
-    cursorX += cols * cell + gapChar;
-  }
-  const totalW = Math.max(10, cursorX - gapChar);
-  const totalH = 7 * cell;
+    return {
+      dots,
+      totalW: Math.max(10, cursorX - gapChar),
+      totalH: 7 * cell,
+    };
+  }, [hm]);
+
   return (
     <div className="dot-matrix-clock">
-      <svg className="dot-matrix-svg" viewBox={`0 0 ${totalW} ${totalH}`} aria-hidden="true">
-        {dots.map((d) => (
+      <svg className="dot-matrix-svg" viewBox={`0 0 ${layout.totalW} ${layout.totalH}`} aria-hidden="true">
+        {layout.dots.map((d) => (
           <circle
             key={d.key}
             cx={d.cx}
@@ -2493,7 +2681,7 @@ function DotMatrixClock({ hm, sec }) {
 }
 
 function ChronoDayStrip({ hourlyTokens, currentHour }) {
-  const buckets = buildHourlyStripBuckets(hourlyTokens, currentHour);
+  const buckets = useMemo(() => buildHourlyStripBuckets(hourlyTokens, currentHour), [hourlyTokens, currentHour]);
   return (
     <div className="chrono-day-strip" aria-label="24 hour activity heatmap">
       <div className="day-strip-bars">
@@ -2774,7 +2962,7 @@ function GeekHudDialog({
 
             <div className="hud-section">
               <h3>VIBE STAGE SKIN</h3>
-              <div className="hud-chips">
+              <div className="hud-chips hud-skin-chips">
                 {VIBE_SKINS.map((skin) => (
                   <button
                     key={skin}
@@ -2892,10 +3080,12 @@ function PetMachineControl({ machines, selected, followMode, onFollowMode, onSel
 function PetSprite({
   pet,
   effectiveAct = null,
+  timelineState = null,
   machineName,
   spriteUrl,
   tps = 0,
   allowPatrol = false,
+  compactPatrol = false,
   paused = false,
   interactive = true,
 }) {
@@ -2906,19 +3096,26 @@ function PetSprite({
   const prevFrameRef = useRef(null);
   const currFrameRef = useRef(null);
   const tpsRef = useRef(tps);
-  const maxPatrolRef = useRef(34);
+  const petRef = useRef(pet);
+  const maxPatrolRef = useRef(compactPatrol ? 8 : 34);
   const startedAtRef = useRef(null);
   const prevMotionFamilyRef = useRef(null);
   const jumpTimerRef = useRef(null);
+  const poseRef = useRef(null);
   const [transientState, setTransientState] = useState(null);
   tpsRef.current = tps;
+  petRef.current = pet;
 
   const prefersReducedMotion = usePrefersReducedMotion();
   const petState = pet.state || "idle";
   const petVersion = pet.spriteVersionNumber;
   const petHash = pet.assetHash;
-  const resolvedState = transientState || normalizePetTimelineState(effectiveAct || petState);
-  const animCompatState = resolvedState === "turbo" ? "running" : resolvedState === "sleep" ? "idle" : resolvedState;
+  const resolvedState = transientState || normalizePetTimelineState(timelineState || effectiveAct || petState);
+  const animCompatState = resolvedState === "turbo"
+    ? "running"
+    : resolvedState === "sleep" || resolvedState === "standby"
+      ? "idle"
+      : resolvedState;
   const animation = petAnimationForState(animCompatState);
   const spriteGrid = petSpriteGrid({ spriteVersionNumber: petVersion });
   const reduceMotion = paused || shouldReducePetMotion(navigator.userAgent, prefersReducedMotion);
@@ -2930,6 +3127,10 @@ function PetSprite({
   // Measure real stage & sprite CSS widths so wide patrol never clips on 640x360 Kiosk or wide Desktop
   useEffect(() => {
     if (!allowPatrol) return undefined;
+    if (compactPatrol) {
+      maxPatrolRef.current = 7.5;
+      return undefined;
+    }
     const rootEl = rootRef.current;
     const stageEl = rootEl?.parentElement;
     if (!rootEl || !stageEl) return undefined;
@@ -2944,7 +3145,7 @@ function PetSprite({
     observer.observe(stageEl);
     observer.observe(rootEl);
     return () => observer.disconnect();
-  }, [allowPatrol]);
+  }, [allowPatrol, compactPatrol]);
 
   useEffect(() => {
     const currEl = currFrameRef.current;
@@ -2964,55 +3165,87 @@ function PetSprite({
     const startedAt = startedAtRef.current;
 
     let animationFrame = null;
-    let lastTick = -Infinity;
+    let lastTs = window.performance.now();
     let lastCurrPos = "";
     let lastPrevPos = "";
 
     const paintFrame = (timestamp) => {
-      const budget = reduceMotion ? Number.POSITIVE_INFINITY : 28;
-      if (timestamp - lastTick >= budget || lastTick === -Infinity) {
-        lastTick = timestamp;
-        const motion = sampleNaturalPetMotion(timeline, timestamp - startedAt, {
-          state: resolvedState,
-          tps: tpsRef.current,
-          allowPatrol,
-          maxPatrolPx: allowPatrol ? maxPatrolRef.current : 14,
-          reduceMotion,
-        });
-        const currPos = `${grid.columnPosition(motion.currentFrame.columnIndex)} ${grid.rowPosition(motion.currentFrame.rowIndex)}`;
-        if (currPos !== lastCurrPos) {
-          currEl.style.backgroundPosition = currPos;
-          if (ghostEl) ghostEl.style.backgroundPosition = currPos;
-          lastCurrPos = currPos;
-        }
-        const prevPos = `${grid.columnPosition(motion.previousFrame.columnIndex)} ${grid.rowPosition(motion.previousFrame.rowIndex)}`;
-        const showMorph = motion.crossfadeAlpha < 0.99 && prevPos !== currPos;
-        if (showMorph) {
-          if (prevPos !== lastPrevPos) {
-            prevEl.style.backgroundPosition = prevPos;
-            lastPrevPos = prevPos;
-          }
-          const prevOpacity = motion.crossfadeAlpha < 0.5 ? 1 : Math.max(0, 1 - (motion.crossfadeAlpha - 0.5) * 2);
-          prevEl.style.opacity = prevOpacity.toFixed(3);
-          currEl.style.opacity = motion.crossfadeAlpha.toFixed(3);
-        } else {
-          if (prevEl.style.opacity !== "0") prevEl.style.opacity = "0";
-          if (currEl.style.opacity !== "1") currEl.style.opacity = "1";
-        }
+      const dt = Math.max(0, Math.min(80, timestamp - lastTs));
+      lastTs = timestamp;
 
-        if (ghostEl) {
-          if (motion.ghostAlpha > 0.01) {
-            ghostEl.style.opacity = motion.ghostAlpha.toFixed(3);
-            ghostEl.style.transform = `translate3d(${motion.ghostOffsetX.toFixed(1)}px, 0, 0)`;
-          } else if (ghostEl.style.opacity !== "0") {
-            ghostEl.style.opacity = "0";
-          }
-        }
+      const motion = sampleNaturalPetMotion(timeline, timestamp - startedAt, {
+        state: resolvedState,
+        tps: tpsRef.current,
+        pet: petRef.current,
+        allowPatrol,
+        maxPatrolPx: allowPatrol ? maxPatrolRef.current : 14,
+        reduceMotion,
+      });
 
-        const dirScale = motion.flipX ? -1 : 1;
-        actorEl.style.transform = `translate3d(${motion.translateX.toFixed(2)}px, ${motion.translateY.toFixed(2)}px, 0) rotate(${motion.rotateDeg.toFixed(2)}deg) scale(${(dirScale * motion.scaleX).toFixed(4)}, ${motion.scaleY.toFixed(4)})`;
-        shadowEl.style.transform = `translate3d(${(motion.translateX * 0.85).toFixed(2)}px, 0, 0) scale(${motion.shadowScale.toFixed(3)}, 1)`;
+      const currPos = `${grid.columnPosition(motion.currentFrame.columnIndex)} ${grid.rowPosition(motion.currentFrame.rowIndex)}`;
+      if (currPos !== lastCurrPos) {
+        currEl.style.backgroundPosition = currPos;
+        if (ghostEl) ghostEl.style.backgroundPosition = currPos;
+        lastCurrPos = currPos;
       }
+      const prevPos = `${grid.columnPosition(motion.previousFrame.columnIndex)} ${grid.rowPosition(motion.previousFrame.rowIndex)}`;
+      const showMorph = motion.crossfadeAlpha < 0.992 && prevPos !== currPos;
+      if (showMorph) {
+        if (prevPos !== lastPrevPos) {
+          prevEl.style.backgroundPosition = prevPos;
+          lastPrevPos = prevPos;
+        }
+        const prevOpacity = motion.crossfadeAlpha < 0.5 ? 1 : Math.max(0, 1 - (motion.crossfadeAlpha - 0.5) * 2);
+        prevEl.style.opacity = prevOpacity.toFixed(3);
+        currEl.style.opacity = motion.crossfadeAlpha.toFixed(3);
+      } else {
+        if (prevEl.style.opacity !== "0") prevEl.style.opacity = "0";
+        if (currEl.style.opacity !== "1") currEl.style.opacity = "1";
+      }
+
+      if (ghostEl) {
+        if (!compactPatrol && motion.ghostAlpha > 0.01) {
+          ghostEl.style.opacity = motion.ghostAlpha.toFixed(3);
+          ghostEl.style.transform = `translate3d(${motion.ghostOffsetX.toFixed(1)}px, 0, 0)`;
+        } else if (ghostEl.style.opacity !== "0") {
+          ghostEl.style.opacity = "0";
+        }
+      }
+
+      const targetX = motion.translateX;
+      const targetY = compactPatrol ? Math.max(-7.5, Math.min(2, motion.translateY * 0.55)) : motion.translateY;
+      const targetRot = motion.rotateDeg;
+      const targetSx = motion.scaleX;
+      const targetSy = motion.scaleY;
+      const targetShadow = motion.shadowScale;
+      const dirSign = motion.flipX ? -1 : 1;
+
+      // Continuous exponential pose smoothing eliminates single-frame snaps across state switches
+      if (!poseRef.current || reduceMotion) {
+        poseRef.current = {
+          x: targetX,
+          y: targetY,
+          rot: targetRot,
+          sx: targetSx,
+          sy: targetSy,
+          shadow: targetShadow,
+        };
+      } else {
+        const kPos = 1 - Math.exp(-dt / 68);
+        const kPose = 1 - Math.exp(-dt / 42);
+        const p = poseRef.current;
+        p.x = lerpScalar(p.x, targetX, kPos);
+        p.y = lerpScalar(p.y, targetY, kPose);
+        p.rot = lerpScalar(p.rot, targetRot, kPose);
+        p.sx = lerpScalar(p.sx, targetSx, kPose);
+        p.sy = lerpScalar(p.sy, targetSy, kPose);
+        p.shadow = lerpScalar(p.shadow, targetShadow, kPose);
+      }
+
+      const p = poseRef.current;
+      actorEl.style.transform = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0) rotate(${p.rot.toFixed(2)}deg) scale(${(dirSign * p.sx).toFixed(4)}, ${p.sy.toFixed(4)})`;
+      shadowEl.style.transform = `translate3d(${(p.x * 0.85).toFixed(2)}px, 0, 0) scale(${p.shadow.toFixed(3)}, 1)`;
+
       if (!reduceMotion && !paused) {
         animationFrame = window.requestAnimationFrame(paintFrame);
       }
@@ -3022,7 +3255,7 @@ function PetSprite({
     return () => {
       if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
     };
-  }, [resolvedState, petHash, petVersion, reduceMotion, paused, allowPatrol]);
+  }, [resolvedState, petHash, petVersion, reduceMotion, paused, allowPatrol, compactPatrol]);
 
   const onPointerEnter = (event) => {
     if (event.pointerType === "mouse") setTransientState("jumping");
@@ -3131,7 +3364,7 @@ function EmptyState() {
 }
 
 function EinkDisplay({ status, connection }) {
-  const now = useClock(30_000);
+  const now = useMinuteClock();
   const fleet = fleetForStatus(status);
   const attention = findAttentionMachine(status.machines);
   const waitingMachine = attention?.kind === "waiting" ? attention.machine : null;
@@ -3195,14 +3428,18 @@ function useDampedNumber(targetValue, { reduceMotion = false, paused = false } =
     }
 
     let rafId = null;
-    const step = () => {
+    let lastTs = performance.now();
+    const step = (timestamp) => {
+      const dt = Math.max(8, Math.min(80, timestamp - lastTs));
+      lastTs = timestamp;
       const delta = target - currentRef.current;
       if (Math.abs(delta) < 0.35) {
         currentRef.current = target;
         setDisplay(target);
         return;
       }
-      currentRef.current += delta * 0.24;
+      const alpha = 1 - Math.exp(-dt / 95);
+      currentRef.current += delta * alpha;
       setDisplay(currentRef.current);
       rafId = window.requestAnimationFrame(step);
     };
@@ -3215,10 +3452,59 @@ function useDampedNumber(targetValue, { reduceMotion = false, paused = false } =
   return display;
 }
 
-function useClock(interval = 1000) {
-  const [now, setNow] = useState(new Date());
-  useEffect(() => { const timer = setInterval(() => setNow(new Date()), interval); return () => clearInterval(timer); }, [interval]);
+function useMinuteClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer = null;
+    const schedule = () => {
+      const current = new Date();
+      setNow(current);
+      const msToNextMinute = Math.max(500, 60_000 - (current.getSeconds() * 1000 + current.getMilliseconds()) + 40);
+      timer = setTimeout(schedule, msToNextMinute);
+    };
+    schedule();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setNow(new Date());
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
   return now;
+}
+
+function useAlignedSecondClock(paused = false) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (paused) return undefined;
+    let timer = null;
+    const tick = () => {
+      const current = new Date();
+      setNow(current);
+      const delay = Math.max(80, 1000 - current.getMilliseconds() + 12);
+      timer = setTimeout(tick, delay);
+    };
+    tick();
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [paused]);
+  return now;
+}
+
+function useDocumentVisible() {
+  const [visible, setVisible] = useState(
+    () => typeof document === "undefined" || document.visibilityState !== "hidden",
+  );
+  useEffect(() => {
+    if (typeof document === "undefined") return undefined;
+    const onChange = () => setVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, []);
+  return visible;
 }
 
 function usePrefersReducedMotion() {
@@ -3439,11 +3725,39 @@ function isMachineWorking(machine) {
 
 function currentHourInZone(timeZone = "Asia/Shanghai") {
   try {
-    const str = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone }).format(new Date());
-    const n = Number.parseInt(str, 10);
+    const fmt = getCachedDateTimeFormatter(HOUR_FORMATTERS, timeZone, "en-GB", { hour: "2-digit", hour12: false });
+    const n = Number.parseInt(fmt.format(new Date()), 10);
     return Number.isFinite(n) ? ((n % 24) + 24) % 24 : new Date().getHours();
   } catch {
     return new Date().getHours();
+  }
+}
+
+function formatHmsInZone(date, timeZone = "Asia/Shanghai") {
+  try {
+    const fmt = getCachedDateTimeFormatter(TIME_HMS_FORMATTERS, timeZone, "en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+    return fmt.format(date);
+  } catch {
+    return date.toISOString().slice(11, 19);
+  }
+}
+
+function formatDateInZone(date, timeZone = "Asia/Shanghai") {
+  try {
+    const fmt = getCachedDateTimeFormatter(DATE_FORMATTERS, timeZone, "en-CA", {
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      weekday: "short",
+    });
+    return fmt.format(date).toUpperCase();
+  } catch {
+    return date.toISOString().slice(0, 10);
   }
 }
 
@@ -3461,20 +3775,30 @@ function compactHostLabel(name, maxLen = 12) {
 
 function formatMetric(value) {
   return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
-    ? Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    ? METRIC_NUM_FMT.format(Number(value))
     : "N/A";
 }
 
 function formatTps(value) {
-  return Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: Number(value) >= 100 ? 0 : 1 });
+  const n = Number(value || 0);
+  return n >= 100 ? TPS_INT_FMT.format(n) : TPS_DEC_FMT.format(n);
 }
 
 function formatCompact(value) {
-  return Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value || 0);
+  return COMPACT_NUM_FMT.format(value || 0);
 }
 
-function formatTime(date, timeZone) {
-  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(date);
+function formatTime(date, timeZone = "Asia/Shanghai") {
+  try {
+    const fmt = getCachedDateTimeFormatter(TIME_HM_FORMATTERS, timeZone, "en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    return fmt.format(date);
+  } catch {
+    return date.toISOString().slice(11, 16);
+  }
 }
 
 function formatAge(value, short = false) {

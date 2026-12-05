@@ -9,17 +9,26 @@ export const PET_V2_SPRITESHEET_HEIGHT = 2288;
 export const LEGACY_PET_ID = "ledger-owl";
 export const LEGACY_PET_HASH = "783854af87d6ee8639843ca7812917e062345b0095d43f9be5ea2374a41ada6c";
 export const LEGACY_PET_URL = "/pets/ledger-owl/spritesheet.webp";
+export const DEFAULT_V2_PET_ID = "ledger-owl";
+export const DEFAULT_V2_PET_HASH = "e90f5ed1271bc6de6614b2998dea788fb6a0fb3ca9886ae471149c5e56dab95a";
+export const DEFAULT_V2_PET_URL = "/pets/ledger-owl/spritesheet-v2.webp";
 
 const HASH_PATTERN = /^[a-f0-9]{64}$/;
+const DEFAULT_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 
 export class PetAssetStore {
-  constructor(dataDir, { maxBytes = PET_ASSET_MAX_BYTES } = {}) {
+  constructor(dataDir, { maxBytes = PET_ASSET_MAX_BYTES, maxCacheBytes = DEFAULT_CACHE_MAX_BYTES } = {}) {
     this.directory = join(dataDir, "pets");
     this.maxBytes = maxBytes;
+    this.maxCacheBytes = Math.max(0, maxCacheBytes);
     this.assets = new Set();
+    this.cache = new Map();
+    this.cachedBytes = 0;
   }
 
   async load() {
+    this.cache.clear();
+    this.cachedBytes = 0;
     await mkdir(this.directory, { recursive: true });
     const entries = await readdir(this.directory, { withFileTypes: true });
     for (const entry of entries) {
@@ -29,6 +38,7 @@ export class PetAssetStore {
         await this.read(match[1]);
       } catch (error) {
         this.assets.delete(match[1]);
+        this.evictCache(match[1]);
         if ([404, 413, 422].includes(error.statusCode)) {
           try {
             await unlink(join(this.directory, entry.name));
@@ -75,25 +85,75 @@ export class PetAssetStore {
       await rm(temporary, { force: true });
     }
     this.assets.add(expectedHash);
+    try {
+      const details = await stat(destination);
+      this.rememberCache(expectedHash, body, details);
+    } catch { /* ignore stat race */ }
     return { created, ...metadata };
   }
 
   async read(hash) {
     assertHash(hash, 404);
     const path = this.pathFor(hash);
-    const body = await readBounded(path, this.maxBytes);
+    const details = await statBounded(path, this.maxBytes);
+    const cached = this.cache.get(hash);
+    if (
+      cached
+      && cached.size === details.size
+      && cached.mtimeMs === details.mtimeMs
+      && cached.ino === details.ino
+    ) {
+      this.cache.delete(hash);
+      this.cache.set(hash, cached);
+      this.assets.add(hash);
+      return cached.body;
+    }
+
+    const body = await readFile(path);
+    if (body.length > this.maxBytes) throw httpError(404, "Pet asset not found");
     inspectPetWebp(body, this.maxBytes);
-    if (sha256(body) !== hash) throw httpError(404, "Pet asset not found");
+    if (sha256(body) !== hash) {
+      this.evictCache(hash);
+      throw httpError(404, "Pet asset not found");
+    }
     this.assets.add(hash);
+    this.rememberCache(hash, body, details);
     return body;
   }
 
   async verifyFile(hash, path) {
-    const body = await readBounded(path, this.maxBytes);
+    const details = await statBounded(path, this.maxBytes);
+    const body = await readFile(path);
+    if (body.length > this.maxBytes) throw httpError(404, "Pet asset not found");
     inspectPetWebp(body, this.maxBytes);
     if (sha256(body) !== hash) {
       throw httpError(409, "Stored pet asset conflicts with its content hash");
     }
+    this.rememberCache(hash, body, details);
+  }
+
+  rememberCache(hash, body, details) {
+    if (this.maxCacheBytes <= 0 || body.length > this.maxCacheBytes) return;
+    this.evictCache(hash);
+    while (this.cache.size > 0 && this.cachedBytes + body.length > this.maxCacheBytes) {
+      const oldestKey = this.cache.keys().next().value;
+      if (!oldestKey) break;
+      this.evictCache(oldestKey);
+    }
+    this.cache.set(hash, {
+      body,
+      size: details.size,
+      mtimeMs: details.mtimeMs,
+      ino: details.ino,
+    });
+    this.cachedBytes += body.length;
+  }
+
+  evictCache(hash) {
+    const existing = this.cache.get(hash);
+    if (!existing) return;
+    this.cachedBytes = Math.max(0, this.cachedBytes - existing.body.length);
+    this.cache.delete(hash);
   }
 
   pathFor(hash) {
@@ -103,8 +163,14 @@ export class PetAssetStore {
 
 export function petAssetUrl(pet, assets) {
   if (!pet) return null;
-  if (pet.assetHash && assets.has(pet.assetHash)) {
+  if (pet.assetHash && assets?.has?.(pet.assetHash)) {
     return `/api/v1/pets/${pet.assetHash}.webp`;
+  }
+  if (
+    pet.id === DEFAULT_V2_PET_ID
+    && (pet.assetHash === DEFAULT_V2_PET_HASH || (Number(pet.spriteVersionNumber) === 2 && !pet.assetHash))
+  ) {
+    return DEFAULT_V2_PET_URL;
   }
   if (
     pet.id === LEGACY_PET_ID
@@ -239,7 +305,7 @@ function dimensionsForChunk(type, body, offset, size) {
   return null;
 }
 
-async function readBounded(path, maxBytes) {
+async function statBounded(path, maxBytes) {
   let details;
   try {
     details = await stat(path);
@@ -248,7 +314,7 @@ async function readBounded(path, maxBytes) {
     throw error;
   }
   if (!details.isFile() || details.size > maxBytes) throw httpError(404, "Pet asset not found");
-  return readFile(path);
+  return details;
 }
 
 function assertHash(hash, statusCode = 400) {

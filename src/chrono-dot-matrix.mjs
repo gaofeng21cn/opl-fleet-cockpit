@@ -118,6 +118,24 @@ export const DOT_FONT_5X7 = Object.freeze({
   ],
 });
 
+const PEAK_CLOCK_FORMATTERS = new Map();
+
+function getPeakClockFormatter(timeZone = "Asia/Shanghai") {
+  const key = String(timeZone || "Asia/Shanghai");
+  let fmt = PEAK_CLOCK_FORMATTERS.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: key,
+    });
+    if (PEAK_CLOCK_FORMATTERS.size > 16) PEAK_CLOCK_FORMATTERS.clear();
+    PEAK_CLOCK_FORMATTERS.set(key, fmt);
+  }
+  return fmt;
+}
+
 /**
  * Normalizes 24 hourly token buckets into normalized bars for ChronoView.
  */
@@ -147,12 +165,7 @@ export function formatPeakClock(iso, timeZone = "Asia/Shanghai") {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.valueOf())) return "";
   try {
-    return new Intl.DateTimeFormat("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      timeZone,
-    }).format(parsed);
+    return getPeakClockFormatter(timeZone).format(parsed);
   } catch {
     return parsed.toISOString().slice(11, 16);
   }
