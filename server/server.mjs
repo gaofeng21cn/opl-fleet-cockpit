@@ -230,7 +230,7 @@ const sseHeartbeatTimer = setInterval(() => {
       continue;
     }
     try {
-      client.write(": ping\n\n");
+      client.write("event: ping\ndata: {}\n\n");
     } catch {
       sseClients.delete(client);
       client.destroy();
