@@ -95,10 +95,11 @@ paths and credentials are outside the telemetry contract. Desktop senders pair
 once and sign snapshots with per-device keys.
 
 The Gateway ships the server and browser displays in one container, streaming live
-updates over SSE (`/api/v1/events`) with five desk-display views (`Vibe` with
-`Hive`/`Piglets`/`Fleet`/`Reactor`/`Synth`/`Workbench` stages, `Pulse` dual-channel
-oscilloscope, `Machines`, per-host species-aware multi-act `Pet`, and standby `Chrono`
-clock/arena) plus switchable color themes. Every computer preserves its own configured
+updates over SSE (`/api/v1/events`) with five desk-display views (theme-assimilated
+`Vibe` with curated `Hive`/`Piglets`/`Fleet`/`Reactor` stages paired 1-to-1 with the
+four cockpit themes, `Pulse` dual-channel oscilloscope, `Machines`, per-host
+species-aware multi-act `Pet` framed by a procedural pixel-art telemetry workbench,
+and standby `Chrono` clock/arena). Every computer preserves its own configured
 pet identity (`v1` 9-row or `v2` 11-row) with upgraded smooth multi-station choreography,
 while only unconfigured headless hosts receive the built-in default companion.
 Android and iOS can discover either the Gateway (Fleet) or a single LAN Agent

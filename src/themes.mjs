@@ -1,10 +1,18 @@
 export const THEME_ORDER = Object.freeze(["obsidian", "phosphor", "amber", "nothing"]);
 
+export const THEME_DEFAULT_VIBE_SKIN = Object.freeze({
+  obsidian: "hive",
+  phosphor: "piglets",
+  amber: "fleet",
+  nothing: "reactor",
+});
+
 export const THEMES = Object.freeze({
   obsidian: Object.freeze({
     id: "obsidian",
     label: "OBSIDIAN",
     description: "Deep space neon telemetry",
+    defaultSkin: "hive",
     canvas: Object.freeze({
       bg: "#05090e",
       grid: "rgba(42, 64, 82, 0.34)",
@@ -22,6 +30,7 @@ export const THEMES = Object.freeze({
     id: "phosphor",
     label: "CRT GREEN",
     description: "Phosphor terminal scanline",
+    defaultSkin: "piglets",
     canvas: Object.freeze({
       bg: "#030a05",
       grid: "rgba(38, 108, 62, 0.32)",
@@ -39,6 +48,7 @@ export const THEMES = Object.freeze({
     id: "amber",
     label: "AVIONICS",
     description: "Cockpit amber high-contrast",
+    defaultSkin: "fleet",
     canvas: Object.freeze({
       bg: "#0a0704",
       grid: "rgba(116, 78, 32, 0.3)",
@@ -56,6 +66,7 @@ export const THEMES = Object.freeze({
     id: "nothing",
     label: "DOT MONO",
     description: "Matte dot-matrix industrial",
+    defaultSkin: "reactor",
     canvas: Object.freeze({
       bg: "#060608",
       grid: "rgba(112, 118, 128, 0.25)",
@@ -82,6 +93,39 @@ export const HARNESS_META = Object.freeze({
   other: Object.freeze({ id: "other", label: "OTHER", short: "OTH", color: "#94a3b8" }),
 });
 
+const THEME_HARNESS_COLORS = Object.freeze({
+  phosphor: Object.freeze({
+    codex: "#4ade80",
+    antigravity: "#2dd4bf",
+    claude: "#a3e635",
+    gemini: "#86efac",
+    cromma_bees: "#bef264",
+    opencode: "#34d399",
+    cursor: "#5eead4",
+    other: "#7fb599",
+  }),
+  amber: Object.freeze({
+    codex: "#ffb020",
+    antigravity: "#ffd166",
+    claude: "#fb923c",
+    gemini: "#f5cb78",
+    cromma_bees: "#fde68a",
+    opencode: "#f59e0b",
+    cursor: "#fdba74",
+    other: "#b99a6c",
+  }),
+  nothing: Object.freeze({
+    codex: "#ffffff",
+    antigravity: "#d4d4d8",
+    claude: "#ff2d42",
+    gemini: "#e4e4e7",
+    cromma_bees: "#f4f4f5",
+    opencode: "#a1a8b3",
+    cursor: "#d1d5db",
+    other: "#9ca6b2",
+  }),
+});
+
 export function normalizeThemeId(value) {
   return Object.prototype.hasOwnProperty.call(THEMES, value) ? value : "obsidian";
 }
@@ -91,15 +135,25 @@ export function nextThemeId(current) {
   return THEME_ORDER[(index + 1) % THEME_ORDER.length];
 }
 
+export function defaultVibeSkinForTheme(themeId) {
+  return THEME_DEFAULT_VIBE_SKIN[normalizeThemeId(themeId)] || "hive";
+}
+
 export function themeCanvasPalette(themeId) {
   return THEMES[normalizeThemeId(themeId)].canvas;
 }
 
-export function harnessPresentation(key) {
-  return HARNESS_META[key] || Object.freeze({
-    id: String(key || "other"),
-    label: String(key || "OTHER").toUpperCase(),
-    short: String(key || "OTH").slice(0, 3).toUpperCase(),
+export function harnessPresentation(key, themeId = "obsidian") {
+  const normalizedKey = String(key || "other");
+  const base = HARNESS_META[normalizedKey] || {
+    id: normalizedKey,
+    label: normalizedKey.toUpperCase(),
+    short: normalizedKey.slice(0, 3).toUpperCase(),
     color: "#94a3b8",
-  });
+  };
+  const safeTheme = normalizeThemeId(themeId);
+  if (safeTheme === "obsidian") return base;
+  const themeMap = THEME_HARNESS_COLORS[safeTheme];
+  const color = themeMap?.[normalizedKey] || themeMap?.other || base.color;
+  return { ...base, color };
 }

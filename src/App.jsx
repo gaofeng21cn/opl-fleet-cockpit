@@ -76,6 +76,7 @@ import {
 } from "./load-model.mjs";
 import { shouldReduceKioskMotion } from "./kiosk-motion.mjs";
 import {
+  defaultVibeSkinForTheme,
   harnessPresentation,
   nextThemeId,
   normalizeThemeId,
@@ -95,6 +96,7 @@ import {
 } from "./desk-director.mjs";
 import {
   nextVibeSkin,
+  normalizeVibeSkin,
   paintPetPedestal,
   paintVibeStage,
   VIBE_SKIN_LABELS,
@@ -171,26 +173,6 @@ const TIME_HMS_FORMATTERS = new Map();
 const DATE_FORMATTERS = new Map();
 const HOUR_FORMATTERS = new Map();
 
-let sharedStageAssets = null;
-function getSharedStageAssets() {
-  if (sharedStageAssets || typeof Image !== "function") {
-    return sharedStageAssets || { operatorWorkbench: null, fleetWorkstation: null };
-  }
-  const assets = { operatorWorkbench: null, fleetWorkstation: null };
-  const baseUrl = import.meta.env?.BASE_URL || "/";
-  const operatorImg = new Image();
-  operatorImg.decoding = "async";
-  operatorImg.onload = () => { assets.operatorWorkbench = operatorImg; };
-  operatorImg.src = `${baseUrl}load/operator-workbench.webp`;
-
-  const fleetImg = new Image();
-  fleetImg.decoding = "async";
-  fleetImg.onload = () => { assets.fleetWorkstation = fleetImg; };
-  fleetImg.src = `${baseUrl}load/fleet-workstation.webp`;
-
-  sharedStageAssets = assets;
-  return assets;
-}
 
 function getCachedDateTimeFormatter(cache, timeZone, locale, options) {
   const key = String(timeZone || "Asia/Shanghai");
@@ -523,11 +505,11 @@ function Dashboard({ statusState, displayConnection }) {
     return localStorage.getItem("ambient-ops-machine-id") ? "fixed" : "auto";
   });
 
-  const [vibeSkin, setVibeSkin] = useState(() => {
-    const saved = localStorage.getItem("cockpit-vibe-skin");
-    return VIBE_SKINS.includes(saved) ? saved : "hive";
-  });
   const [theme, setTheme] = useState(() => normalizeThemeId(localStorage.getItem("cockpit-theme")));
+  const [vibeSkin, setVibeSkin] = useState(() => normalizeVibeSkin(
+    localStorage.getItem("cockpit-vibe-skin"),
+    normalizeThemeId(localStorage.getItem("cockpit-theme")),
+  ));
   const [immersive, setImmersive] = useState(() => {
     const saved = localStorage.getItem("cockpit-immersive");
     if (saved === "1") return true;
@@ -653,10 +635,20 @@ function Dashboard({ statusState, displayConnection }) {
     });
   }, [showToast]);
 
+  const selectThemeWithPairedSkin = useCallback((requestedTheme) => {
+    const next = normalizeThemeId(requestedTheme);
+    const pairedSkin = defaultVibeSkinForTheme(next);
+    setTheme(next);
+    setVibeSkin(pairedSkin);
+    showToast(`THEME · ${THEMES[next].label} · ${VIBE_SKIN_LABELS[pairedSkin]}`);
+  }, [showToast]);
+
   const cycleTheme = useCallback(() => {
     setTheme((current) => {
       const next = nextThemeId(current);
-      showToast(`THEME · ${THEMES[next].label}`);
+      const pairedSkin = defaultVibeSkinForTheme(next);
+      setVibeSkin(pairedSkin);
+      showToast(`THEME · ${THEMES[next].label} · ${VIBE_SKIN_LABELS[pairedSkin]}`);
       return next;
     });
   }, [showToast]);
@@ -1014,6 +1006,7 @@ function Dashboard({ statusState, displayConnection }) {
             onBackToFleet={backToFleet}
             vibeSkin={vibeSkin}
             onCycleSkin={() => cycleSkin(1)}
+            theme={theme}
             palette={palette}
             reduceMotion={reduceMotion}
             paused={effectivePaused}
@@ -1047,6 +1040,7 @@ function Dashboard({ statusState, displayConnection }) {
             displayScope={displayScope}
             onSelect={selectMachine}
             onFocus={goToMachine}
+            theme={theme}
             palette={palette}
             reduceMotion={reduceMotion}
             paused={effectivePaused}
@@ -1066,6 +1060,7 @@ function Dashboard({ statusState, displayConnection }) {
             onFollowMode={changeMachineFollowMode}
             onSelect={selectMachine}
             onSelectHost={(machineId) => drillToHost(machineId)}
+            theme={theme}
             palette={palette}
             reduceMotion={reduceMotion}
             paused={effectivePaused}
@@ -1135,7 +1130,7 @@ function Dashboard({ statusState, displayConnection }) {
         rttMs={rttMs}
         uiRevision={uiRevision}
         theme={theme}
-        onTheme={setTheme}
+        onTheme={selectThemeWithPairedSkin}
         vibeSkin={vibeSkin}
         onVibeSkin={setVibeSkin}
         immersive={immersive}
@@ -1312,6 +1307,7 @@ function VibeView({
   onBackToFleet,
   vibeSkin,
   onCycleSkin,
+  theme = "obsidian",
   palette,
   reduceMotion,
   paused,
@@ -1354,6 +1350,7 @@ function VibeView({
 
   const visual = useMemo(() => ({
     ...load.sceneProfile,
+    theme,
     skin: vibeSkin,
     scope: displayScope,
     stateId: state.id,
@@ -1386,6 +1383,7 @@ function VibeView({
     sessions,
     state.id,
     target,
+    theme,
     tps,
     tpsHistory,
     vibeSkin,
@@ -1490,7 +1488,7 @@ function VibeView({
             <span>CACHE <strong>{cache}%</strong></span>
             <span>REASON <strong>{reasonPercent}%</strong></span>
           </div>
-          <HarnessPills harnesses={harnesses} />
+          <HarnessPills harnesses={harnesses} theme={theme} />
         </div>
 
         <div className="vibe-arena-foot">
@@ -1531,7 +1529,7 @@ function MatrixStat({ label, value, accent = "normal", barPercent = null }) {
   );
 }
 
-function HarnessPills({ harnesses }) {
+function HarnessPills({ harnesses, theme = "obsidian" }) {
   if (!harnesses || typeof harnesses !== "object") {
     return (
       <div className="harness-pills empty">
@@ -1555,7 +1553,7 @@ function HarnessPills({ harnesses }) {
   return (
     <div className="harness-pills">
       {entries.map(([key, metrics]) => {
-        const meta = harnessPresentation(key);
+        const meta = harnessPresentation(key, theme);
         const tps = Number(metrics?.tps) || 0;
         const sess = Math.max(1, Math.round(Number(metrics?.activeSessions) || 0));
         const standby = tps <= 0;
@@ -1623,7 +1621,6 @@ function VibeStageCanvas({
       startedAtRef.current = performance.now();
     }
     const startedAt = startedAtRef.current;
-    const assets = getSharedStageAssets();
     let lastSmoothAt = startedAt;
 
     const buildSmoothedVisual = (now, snap = false) => {
@@ -1682,7 +1679,7 @@ function VibeStageCanvas({
         height,
         now - startedAt,
         buildSmoothedVisual(now, snap),
-        assets,
+        {},
         paletteRef.current,
         hitTargetsRef.current,
       );
@@ -1920,6 +1917,7 @@ function MachinesView({
   displayScope,
   onSelect,
   onFocus,
+  theme = "obsidian",
   palette,
   reduceMotion,
   paused,
@@ -1975,7 +1973,7 @@ function MachinesView({
                 <div className="row-harnesses">
                   {isWaiting ? <span className="row-wait-tag">WAIT</span> : null}
                   {harnessKeys.slice(0, isWaiting ? 2 : 3).map((k) => {
-                    const meta = harnessPresentation(k);
+                    const meta = harnessPresentation(k, theme);
                     return (
                       <span className="row-harness-tag" key={k} style={{ "--harness-color": meta.color }}>
                         <i />
@@ -2037,6 +2035,7 @@ function MachinesView({
         {focusMachine ? (
           <MachineInspectorBody
             machine={focusMachine}
+            theme={theme}
             palette={palette}
             reduceMotion={reduceMotion}
             paused={paused}
@@ -2048,7 +2047,7 @@ function MachinesView({
   );
 }
 
-function MachineInspectorBody({ machine, palette, reduceMotion, paused, lastArrivalAt }) {
+function MachineInspectorBody({ machine, theme = "obsidian", palette, reduceMotion, paused, lastArrivalAt }) {
   const Icon = machineIcon(machine.platform);
   const activity = machineActivity(machine);
   const hostTps = effectiveHostTps(machine);
@@ -2067,7 +2066,7 @@ function MachineInspectorBody({ machine, palette, reduceMotion, paused, lastArri
           </div>
         </div>
         <div className="inspector-badges">
-          <HarnessPills harnesses={machine.harnesses} />
+          <HarnessPills harnesses={machine.harnesses} theme={theme} />
           <StatusLabel status={machine.status} age={machine.ageSeconds} compact />
         </div>
       </div>
@@ -2116,6 +2115,7 @@ function PetView({
   onFollowMode,
   onSelect,
   onSelectHost,
+  theme = "obsidian",
   palette,
   reduceMotion,
   paused,
@@ -2129,6 +2129,7 @@ function PetView({
         fleet={fleet}
         petActs={petActs}
         timeZone={timeZone}
+        theme={theme}
         reduceMotion={reduceMotion}
         paused={paused}
         onSelectHost={onSelectHost}
@@ -2144,6 +2145,7 @@ function PetView({
       followMode={followMode}
       onFollowMode={onFollowMode}
       onSelect={onSelect}
+      theme={theme}
       palette={palette}
       reduceMotion={reduceMotion}
       paused={paused}
@@ -2185,14 +2187,47 @@ function MiniSparkline({ values = [], color = "#38d891" }) {
   );
 }
 
-function PetPedestalCanvas({ stateId, effectiveAct = "chill", activity, localHour, palette, reduceMotion, paused }) {
+function PetPedestalCanvas({
+  theme = "obsidian",
+  stateId,
+  effectiveAct = "chill",
+  activity,
+  localHour,
+  tps = 0,
+  sessions = 0,
+  cpu = null,
+  memory = null,
+  cachePercent = 0,
+  inputTps = 0,
+  outputTps = 0,
+  reasonTps = 0,
+  palette,
+  reduceMotion,
+  paused,
+}) {
   const canvasRef = useRef(null);
-  const stateRef = useRef({ stateId, effectiveAct, activity, localHour, palette });
+  const snapshot = {
+    theme,
+    stateId,
+    effectiveAct,
+    activity,
+    localHour,
+    tps,
+    sessions,
+    cpu,
+    memory,
+    cachePercent,
+    inputTps,
+    outputTps,
+    reasonTps,
+    palette,
+  };
+  const stateRef = useRef(snapshot);
   const startedAtRef = useRef(null);
   const sizeRef = useRef({ width: 0, height: 0 });
   const repaintNowRef = useRef(null);
   const smoothActRef = useRef(Number(activity) || 0);
-  stateRef.current = { stateId, effectiveAct, activity, localHour, palette };
+  stateRef.current = snapshot;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -2275,12 +2310,12 @@ function PetPedestalCanvas({ stateId, effectiveAct = "chill", activity, localHou
 
   useEffect(() => {
     if (paused) repaintNowRef.current?.(performance.now(), true);
-  }, [paused, stateId, effectiveAct, activity, localHour, palette]);
+  }, [paused, theme, stateId, effectiveAct, activity, localHour, tps, sessions, cpu, memory, cachePercent, palette]);
 
   return <canvas ref={canvasRef} className="pet-pedestal-canvas" aria-hidden="true" />;
 }
 
-function FleetPetView({ status, machines, fleet, petActs, timeZone, reduceMotion, paused, onSelectHost }) {
+function FleetPetView({ status, machines, fleet, petActs, timeZone, theme = "obsidian", reduceMotion, paused, onSelectHost }) {
   const localHour = currentHourInZone(timeZone);
   const dampedFleetTps = useDampedNumber(fleet.oneMinuteTps, { reduceMotion, paused });
   const featured = useMemo(() => [...machines]
@@ -2311,7 +2346,7 @@ function FleetPetView({ status, machines, fleet, petActs, timeZone, reduceMotion
               ? Object.entries(machine.harnesses)
                 .filter(([, m]) => (Number(m?.tps) || 0) > 0 || (Number(m?.activeSessions) || 0) > 0)
                 .slice(0, 3)
-                .map(([k]) => harnessPresentation(k))
+                .map(([k]) => harnessPresentation(k, theme))
               : [];
             const petTitle = pet?.displayName ? compactHostLabel(pet.displayName, 11) : null;
             return (
@@ -2407,6 +2442,7 @@ function HostPetView({
   followMode,
   onFollowMode,
   onSelect,
+  theme = "obsidian",
   palette,
   reduceMotion,
   paused,
@@ -2444,10 +2480,19 @@ function HostPetView({
     <section className={`pet-view pet-state-${effectiveAct} ${pet ? "" : "pet-unconfigured"}`}>
       <div className="pet-stage">
         <PetPedestalCanvas
+          theme={theme}
           stateId={load.state.id}
           effectiveAct={effectiveAct}
           activity={load.sceneProfile?.activity || 0}
           localHour={localHour}
+          tps={hostTps}
+          sessions={hostSessions}
+          cpu={cpu}
+          memory={mem}
+          cachePercent={selected.cachePercent || 0}
+          inputTps={(selected.oneMinute?.inputTokens || 0) / 60}
+          outputTps={outputTok / 60}
+          reasonTps={reasonTok / 60}
           palette={palette}
           reduceMotion={reduceMotion}
           paused={paused}
@@ -2472,7 +2517,7 @@ function HostPetView({
               <span>{resolvedAct?.label || PET_STATE_LABELS[effectiveAct] || effectiveAct.toUpperCase()}</span>
             </div>
             <div className="pet-stage-harnesses">
-              <HarnessPills harnesses={selected.harnesses} />
+              <HarnessPills harnesses={selected.harnesses} theme={theme} />
             </div>
           </>
         ) : pet ? (
