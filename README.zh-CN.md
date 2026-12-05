@@ -96,12 +96,15 @@ Gateway 容器包含服务端和浏览器显示端，支持通过 SSE（`/api/v1
 
 ## 安装入口
 
-[中文安装教程](docs/installation.zh-CN.md)负责配置、启动、数据源验收与升级，支持 Codex-only、
-SNMPv3 和 UniFi API 三种模式。生产使用经过审查的版本化 GHCR 镜像，并保持一个持久化 Gateway 实例。
-委托安装时，同时遵循 [Agent 安装边界](docs/agent-installation.zh-CN.md)。
+请根据你要接入的设备形态选择对应渠道：
 
-- [Android 常驻屏](android-kiosk/README.md)：签名安装和设备验收。
-- [原生 iOS](docs/ios-app.md)：客户端行为、发现和开发。
+| 终端形态 | 发布产物 | 初次安装与获取方式 |
+| --- | --- | --- |
+| **Gateway 服务端与浏览器大屏** | `ghcr.io/gaofeng21cn/opl-fleet-cockpit:<version>`（固定镜像摘要记录于 [最新发布页](https://github.com/gaofeng21cn/opl-fleet-cockpit/releases/latest) 的 `OPL-Fleet-Cockpit-Gateway-Docker-<version>.txt`） | 按[中文安装教程](docs/installation.zh-CN.md)配置（支持 Codex-only、SNMPv3 与 UniFi API），委托安装遵循 [Agent 安装边界](docs/agent-installation.zh-CN.md) |
+| **Android 五英寸常驻屏** | [最新发布页](https://github.com/gaofeng21cn/opl-fleet-cockpit/releases/latest) 中的签名版 `Ambient-Ops-Kiosk-<version>.apk` 与 `.sha256` *（为兼容存量设备原地升级，保留 `Ambient-Ops-Kiosk` 文件名与 `cn.gaofeng.ambientops.kiosk` 包名）* | 执行 `shasum -a 256 -c` 校验后运行 `adb install -r`；完整验收步骤见 [Android 常驻屏](android-kiosk/README.md) |
+| **原生 iPhone 客户端（iOS 18+）** | 源码工程构建（`ios-app/`）或维护者 TestFlight 归档 *（GitHub Releases 不附带 `.ipa` 安装包）* | 运行 `cd ios-app && xcodegen generate && open OPLFleetCockpit.xcodeproj` 签名安装；详见 [原生 iOS](docs/ios-app.md) |
+| **被监控电脑采集端（macOS / Windows）** | [OPL Fleet Agent](https://github.com/gaofeng21cn/opl-fleet-agent) | 在各台电脑安装（macOS 运行 `brew tap gaofeng21cn/one-person-lab && brew install --cask opl-fleet-agent`，Windows 下载 Setup `.exe`） |
+
 - [安全边界](docs/security.md)：可信局域网、认证及凭据要求。
 - [文档导航](docs/README.md)：按读者任务分工的专项参考及生命周期。
 
