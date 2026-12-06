@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """
-Pack high-craft matte-vinyl 2D layered cutout puppet assets for Xunxun (循循)
+Pack 2.5D sculpted painterly agile 2D layered cutout puppet assets for Xunxun (循循 v2)
 into a compact RGBA WebP sprite atlas + JSON rig manifest for OPL Fleet Cockpit.
+
+Features 13 modular cutouts including 4 pixel-locked painterly expressions,
+head-coupled scalloped ears, independent fluttering coral silk swallowtail ribbon,
+independent wagging cotton-puff bunny tail, and symmetrical nimble bunny feet.
 
 Runs under Blender 5.3+ headless Python (zero extra pip dependencies):
   blender -b --factory-startup -P scripts/pack-xunxun-puppet.py -- \
@@ -59,7 +63,7 @@ def load_image_top_down(path: str) -> tuple[int, int, list[float]]:
     return w, h, out
 
 
-def save_rgba_webp(path: Path, w: int, h: int, rgba_u8: bytearray, quality: int = 92) -> None:
+def save_rgba_webp(path: Path, w: int, h: int, rgba_u8: bytearray, quality: int = 91) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     img = bpy.data.images.new(name="xunxun_atlas_tmp", width=w, height=h, alpha=True, float_buffer=False)
     pixels = [0.0] * (w * h * 4)
@@ -97,6 +101,47 @@ def write_rgba_png(path: Path, w: int, h: int, rgba: bytearray) -> None:
     path.write_bytes(png)
 
 
+def flip_rgba_horizontal(w: int, h: int, src: bytearray) -> bytearray:
+    out = bytearray(w * h * 4)
+    for y in range(h):
+        row_off = y * w * 4
+        for x in range(w):
+            si = row_off + (w - 1 - x) * 4
+            di = row_off + x * 4
+            out[di : di + 4] = src[si : si + 4]
+    return out
+
+
+def sculpt_ankle_top(w: int, h: int, rgba: bytearray) -> bytearray:
+    """
+    Softly taper & lighten the top under-thigh cut margin on foot_l so the ankle
+    emerges smoothly as light warm ivory fur behind torso thighs without a dark horizontal step.
+    """
+    out = bytearray(rgba)
+    band_h = max(4.0, h * 0.24)
+    for y in range(min(h, int(math.ceil(band_h)) + 1)):
+        t = clamp01(1.0 - y / band_h)
+        top_fade = smoothstep(0.0, 3.0, float(y))
+        for x in range(w):
+            o = (y * w + x) * 4
+            a = out[o + 3]
+            if a <= 2:
+                continue
+            # Narrow & softly round the inner-left ankle corner so ankles stay clearly separated
+            inner_fade = smoothstep(w * 0.14 * t, w * 0.28 * t + 2.0, float(x))
+            new_a = int(round(a * top_fade * inner_fade))
+            out[o + 3] = new_a
+            if new_a > 0:
+                r, g, b = out[o], out[o + 1], out[o + 2]
+                lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+                if lum < 0.62:
+                    blend = 0.72 * t
+                    out[o] = int(round(r * (1.0 - blend) + 232 * blend))
+                    out[o + 1] = int(round(g * (1.0 - blend) + 218 * blend))
+                    out[o + 2] = int(round(b * (1.0 - blend) + 202 * blend))
+    return out
+
+
 def chroma_key_crop(
     w: int,
     h: int,
@@ -104,9 +149,8 @@ def chroma_key_crop(
     crop_box: tuple[int, int, int, int],
 ) -> tuple[int, int, bytearray]:
     """
-    Clean exterior flood-fill chroma-key + largest-connected-component filter +
-    matte-vinyl magenta spill unmixing (zero purple halo while preserving warm ivory
-    and coral-vermilion tones untouched).
+    Exterior flood-fill chroma-key + tiny interior magenta-hole removal +
+    largest-connected-component filter + magenta spill unmixing (zero purple fringe).
     """
     x0, y0, x1, y1 = crop_box
     x0 = max(0, x0)
@@ -127,7 +171,6 @@ def chroma_key_crop(
             rgb[idx * 3] = r
             rgb[idx * 3 + 1] = g
             rgb[idx * 3 + 2] = b
-            # Magenta metric: high red & blue, low green (ivory/coral/slate/sage are all <= 0!)
             mag[idx] = min(r, b) - g
 
     bg = bytearray(cw * ch)
@@ -153,6 +196,11 @@ def chroma_key_crop(
                 if not bg[ni] and mag[ni] > 0.24:
                     bg[ni] = 1
                     q.append((nx, ny))
+
+    # Remove tiny interior pure-magenta holes (e.g. between ribbon tails)
+    for i in range(cw * ch):
+        if not bg[i] and mag[i] > 0.52 and rgb[i * 3 + 1] < 0.22:
+            bg[i] = 1
 
     # Keep only the largest foreground connected component
     comp_id = [-1] * (cw * ch)
@@ -183,7 +231,6 @@ def chroma_key_crop(
             if not bg[i] and comp_id[i] != main_cid:
                 bg[i] = 1
 
-    # Boundary distance field (up to 4px inward) for smooth edge feather + despill
     dist = [99] * (cw * ch)
     dq: deque[tuple[int, int]] = deque()
     for cy in range(ch):
@@ -235,7 +282,6 @@ def chroma_key_crop(
         rgba[i * 4 + 2] = int(clamp01(b) * 255)
         rgba[i * 4 + 3] = int(clamp01(a) * 255)
 
-    # Tight trim with 2px transparent pad
     tx0, ty0, tx1, ty1 = cw, ch, -1, -1
     for y in range(ch):
         for x in range(cw):
@@ -260,7 +306,7 @@ def chroma_key_crop(
 
 
 def resize_rgba_bilinear(sw: int, sh: int, src: bytearray, dw: int, dh: int) -> bytearray:
-    """2x2 supersampled premultiplied bilinear downscaler for silky anti-aliased edges."""
+    """2x2 supersampled premultiplied bilinear downscaler for silky painterly anti-aliasing."""
     out = bytearray(dw * dh * 4)
     sx_step = sw / float(dw)
     sy_step = sh / float(dh)
@@ -308,14 +354,14 @@ def resize_rgba_bilinear(sw: int, sh: int, src: bytearray, dw: int, dh: int) -> 
 
 
 def lock_expression_to_neutral(w: int, h: int, neutral: bytearray, expr: bytearray) -> bytearray:
-    """Lock outer smooth vinyl dome contour bit-identically while replacing full 3/4 facial region."""
+    """Lock outer fluffy cheek/crown contour bit-identically while replacing full 3/4 face region."""
     out = bytearray(neutral)
-    cx, cy = w * 0.43, h * 0.56
-    rx, ry = w * 0.46, h * 0.38
+    cx, cy = w * 0.44, h * 0.56
+    rx, ry = w * 0.44, h * 0.37
     for y in range(h):
         for x in range(w):
             d = math.hypot((x - cx) / rx, (y - cy) / ry)
-            mask = 1.0 - smoothstep(0.84, 0.99, d)
+            mask = 1.0 - smoothstep(0.82, 0.99, d)
             if mask > 0.005:
                 o = (y * w + x) * 4
                 if neutral[o + 3] > 200 and expr[o + 3] > 200:
@@ -338,18 +384,23 @@ def blit_rgba(
     rot_rad: float = 0.0,
     pivot_nx: float = 0.5,
     pivot_ny: float = 0.5,
+    flip_x: bool = False,
 ) -> None:
+    """Exact match for Canvas2D: translate(ox, oy) -> rotate(rot_rad) -> scale(scale * (-1 if flip_x), scale)."""
     px = src_w * pivot_nx
     py = src_h * pivot_ny
     ca, sa = math.cos(-rot_rad), math.sin(-rot_rad)
-    inv_s = 1.0 / scale
+    inv_sx = (-1.0 if flip_x else 1.0) / scale
+    inv_sy = 1.0 / scale
     half = int(math.ceil(math.hypot(src_w, src_h) * scale)) + 2
     for dy in range(max(0, oy - half), min(dst_h, oy + half)):
         for dx in range(max(0, ox - half), min(dst_w, ox + half)):
-            rx = (dx - ox) * inv_s
-            ry = (dy - oy) * inv_s
-            sx = rx * ca - ry * sa + px
-            sy = rx * sa + ry * ca + py
+            ux = dx - ox
+            uy = dy - oy
+            rx = ux * ca - uy * sa
+            ry = ux * sa + uy * ca
+            sx = rx * inv_sx + px
+            sy = ry * inv_sy + py
             ix, iy = int(round(sx)), int(round(sy))
             if 0 <= ix < src_w and 0 <= iy < src_h:
                 so = (iy * src_w + ix) * 4
@@ -368,58 +419,68 @@ def main() -> None:
     pw, ph, p_px = load_image_top_down(args.parts_sheet)
     ew, eh, e_px = load_image_top_down(args.expr_sheet)
 
-    # Exact connected-component boxes from parts sheet (zero overlap)
-    raw_torso = chroma_key_crop(pw, ph, p_px, (585, 45, 950, 420))
-    raw_ear_r = chroma_key_crop(pw, ph, p_px, (52, 388, 246, 736))   # viewer-left tall dipped ear
-    raw_ear_l = chroma_key_crop(pw, ph, p_px, (292, 388, 486, 734))  # viewer-right tall dipped ear
-    raw_arm_r = chroma_key_crop(pw, ph, p_px, (596, 470, 736, 702))  # viewer-left teardrop arm
-    raw_arm_l = chroma_key_crop(pw, ph, p_px, (798, 472, 938, 702))  # viewer-right teardrop arm
-    # Swap bottom foot slots so toes point naturally outward instead of pigeon-toed!
-    raw_foot_r = chroma_key_crop(pw, ph, p_px, (718, 770, 902, 974)) # viewer-left foot (toes slightly left)
-    raw_foot_l = chroma_key_crop(pw, ph, p_px, (96, 770, 282, 974))  # viewer-right foot (toes slightly right)
+    # Keep torso bottom rounded thighs completely intact (y1=418; largest-CC discards any tiny corner of ear_l)
+    # and crop foot_l cleanly at the slenderest ankle waist (y0=894) with broad paw!
+    raw_torso = chroma_key_crop(pw, ph, p_px, (416, 34, 738, 418))
+    raw_ribbon = chroma_key_crop(pw, ph, p_px, (738, 14, 1008, 236))
+    raw_tail = chroma_key_crop(pw, ph, p_px, (778, 232, 952, 412))
+    raw_ear_r = chroma_key_crop(pw, ph, p_px, (52, 364, 234, 754))
+    raw_ear_l = chroma_key_crop(pw, ph, p_px, (264, 376, 444, 744))
+    raw_arm_r = chroma_key_crop(pw, ph, p_px, (588, 418, 764, 710))
+    raw_arm_l = chroma_key_crop(pw, ph, p_px, (782, 418, 958, 710))
+    raw_foot_l = chroma_key_crop(pw, ph, p_px, (868, 894, 990, 1010))
 
-    # 4 strictly aligned earless expression heads from 2x2 sheet
-    raw_h_neutral = chroma_key_crop(ew, eh, e_px, (36, 56, 476, 458))
-    raw_h_blink = chroma_key_crop(ew, eh, e_px, (548, 56, 988, 458))
-    raw_h_happy = chroma_key_crop(ew, eh, e_px, (36, 564, 476, 970))
-    raw_h_focus = chroma_key_crop(ew, eh, e_px, (548, 564, 988, 970))
+    # Exact 4 expression heads from EXPRS_V2
+    raw_h_neutral = chroma_key_crop(ew, eh, e_px, (8, 30, 506, 486))
+    raw_h_blink = chroma_key_crop(ew, eh, e_px, (518, 30, 1018, 488))
+    raw_h_happy = chroma_key_crop(ew, eh, e_px, (8, 524, 506, 978))
+    raw_h_focus = chroma_key_crop(ew, eh, e_px, (522, 524, 1018, 978))
 
-    HW, HH = 176, 160
+    HW, HH = 166, 152
     h_neutral = resize_rgba_bilinear(*raw_h_neutral, HW, HH)
     h_blink = lock_expression_to_neutral(HW, HH, h_neutral, resize_rgba_bilinear(*raw_h_blink, HW, HH))
     h_happy = lock_expression_to_neutral(HW, HH, h_neutral, resize_rgba_bilinear(*raw_h_happy, HW, HH))
     h_focus = lock_expression_to_neutral(HW, HH, h_neutral, resize_rgba_bilinear(*raw_h_focus, HW, HH))
 
-    EW_P, EH_P = 80, 158
-    ear_r = resize_rgba_bilinear(*raw_ear_r, EW_P, EH_P)
-    ear_l = resize_rgba_bilinear(*raw_ear_l, EW_P, EH_P)
+    ERW, ERH = 74, 178
+    ear_r = resize_rgba_bilinear(*raw_ear_r, ERW, ERH)
+    ELW, ELH = 74, 168
+    ear_l = resize_rgba_bilinear(*raw_ear_l, ELW, ELH)
 
-    TW, TH = 170, 178
+    TW, TH = 136, 190
     torso = resize_rgba_bilinear(*raw_torso, TW, TH)
 
-    ARW, ARH = 56, 106
+    RBW, RBH = 116, 96
+    ribbon = resize_rgba_bilinear(*raw_ribbon, RBW, RBH)
+
+    TLW, TLH = 76, 82
+    tail = resize_rgba_bilinear(*raw_tail, TLW, TLH)
+
+    ARW, ARH = 68, 122
     arm_r = resize_rgba_bilinear(*raw_arm_r, ARW, ARH)
     arm_l = resize_rgba_bilinear(*raw_arm_l, ARW, ARH)
 
-    FW, FH = 72, 80
-    foot_r = resize_rgba_bilinear(*raw_foot_r, FW, FH)
-    foot_l = resize_rgba_bilinear(*raw_foot_l, FW, FH)
+    FW, FH = 62, 74
+    foot_l = sculpt_ankle_top(FW, FH, resize_rgba_bilinear(*raw_foot_l, FW, FH))
+    foot_r = flip_rgba_horizontal(FW, FH, foot_l)
 
     AW, AH = 1024, 512
     atlas = bytearray(AW * AH * 4)
 
     placements = {
-        "head_neutral": (h_neutral, HW, HH, 8,   8,   0.50, 0.85),
-        "head_blink":   (h_blink,   HW, HH, 200, 8,   0.50, 0.85),
-        "head_happy":   (h_happy,   HW, HH, 392, 8,   0.50, 0.85),
-        "head_focus":   (h_focus,   HW, HH, 584, 8,   0.50, 0.85),
-        "ear_r":        (ear_r,     EW_P, EH_P, 780, 8, 0.62, 0.88),
-        "ear_l":        (ear_l,     EW_P, EH_P, 880, 8, 0.38, 0.88),
-        "torso":        (torso,     TW, TH, 8,   204, 0.50, 0.84),
-        "arm_r":        (arm_r,     ARW, ARH, 204, 204, 0.64, 0.22),
-        "arm_l":        (arm_l,     ARW, ARH, 284, 204, 0.36, 0.22),
-        "foot_r":       (foot_r,    FW, FH, 368, 204, 0.50, 0.22),
-        "foot_l":       (foot_l,    FW, FH, 464, 204, 0.50, 0.22),
+        "head_neutral": (h_neutral, HW, HH,   8,   8,   0.50, 0.84),
+        "head_blink":   (h_blink,   HW, HH,   186, 8,   0.50, 0.84),
+        "head_happy":   (h_happy,   HW, HH,   364, 8,   0.50, 0.84),
+        "head_focus":   (h_focus,   HW, HH,   542, 8,   0.50, 0.84),
+        "ear_r":        (ear_r,     ERW, ERH, 724, 8,   0.56, 0.88),
+        "ear_l":        (ear_l,     ELW, ELH, 814, 8,   0.44, 0.88),
+        "tail":         (tail,      TLW, TLH, 908, 8,   0.24, 0.56),
+        "torso":        (torso,     TW, TH,   8,   204, 0.50, 0.84),
+        "ribbon":       (ribbon,    RBW, RBH, 194, 204, 0.14, 0.30),
+        "arm_r":        (arm_r,     ARW, ARH, 330, 204, 0.56, 0.12),
+        "arm_l":        (arm_l,     ARW, ARH, 416, 204, 0.44, 0.12),
+        "foot_r":       (foot_r,    FW, FH,   504, 204, 0.46, 0.14),
+        "foot_l":       (foot_l,    FW, FH,   594, 204, 0.54, 0.14),
     }
 
     rig_parts = {}
@@ -432,32 +493,31 @@ def main() -> None:
 
     out_dir = Path(args.out_dir).resolve()
     atlas_path = out_dir / "puppet-atlas.webp"
-    save_rgba_webp(atlas_path, AW, AH, atlas, quality=92)
+    save_rgba_webp(atlas_path, AW, AH, atlas, quality=91)
 
-    # Logical coordinate space: 360 x 440 (extra vertical headroom for tall upright dipped ears!),
-    # floor at y = 416, ears attached cleanly in head-local coordinates so they follow head tilt with 0px gap!
+    # Slim, graceful 2.4-head-tall bunny rig (360 x 496), floor at y = 474, slender ankles & generous headroom!
     rig = {
-        "version": 1,
+        "version": 2,
         "species": "xunxun",
         "atlasWidth": AW,
         "atlasHeight": AH,
         "logicalWidth": 360,
-        "logicalHeight": 464,
-        "groundY": 448,
+        "logicalHeight": 496,
+        "groundY": 474,
         "centerX": 180,
         "parts": rig_parts,
         "joints": {
-            "foot_r": {"x": 148, "y": 388, "scale": 0.96},
-            "foot_l": {"x": 210, "y": 388, "scale": 0.96},
-            "torso":  {"x": 180, "y": 394, "scale": 0.96},
-            "arm_r":  {"x": 120, "y": 284, "scale": 0.96, "restRot": 0.24},
-            "arm_l":  {"x": 240, "y": 284, "scale": 0.96, "restRot": -0.24},
-            "head":   {"x": 180, "y": 270, "scale": 0.98},
-            # Head-local ear sockets (relative to head pivot (180, 270))
-            "ear_r":  {"dx": -36, "dy": -108, "scale": 0.92, "restRot": -0.07},
-            "ear_l":  {"dx": 36,  "dy": -108, "scale": 0.92, "restRot": 0.09},
+            "tail":   {"x": 210, "y": 374, "scale": 0.78, "restRot": 0.08},
+            "foot_r": {"x": 150, "y": 412, "scale": 0.95},
+            "foot_l": {"x": 208, "y": 413, "scale": 0.93},
+            "torso":  {"x": 180, "y": 390, "scale": 0.80},
+            "arm_r":  {"x": 147, "y": 298, "scale": 0.74, "restRot": -0.06},
+            "arm_l":  {"x": 213, "y": 298, "scale": 0.74, "restRot": 0.06},
+            "ribbon": {"x": 213, "y": 284, "scale": 0.70, "restRot": 0.04},
+            "head":   {"x": 180, "y": 274, "scale": 0.87},
+            "ear_r":  {"dx": -25, "dy": -93, "scale": 0.85, "restRot": -0.05},
+            "ear_l":  {"dx": 27,  "dy": -93, "scale": 0.85, "restRot": 0.17},
         },
-        # Pure matte-vinyl figurine: NO robot lens/core glow, only subtle ambient floor light reflection!
         "glowAnchors": {},
     }
     rig_path = out_dir / "puppet-rig.json"
@@ -466,21 +526,21 @@ def main() -> None:
     print(f"PACKED_RIG={rig_path}")
 
     if args.check_png:
-        cw, ch = 360 * 4, 464
+        cw, ch = 360 * 4, 496
         chk = bytearray(cw * ch * 4)
         for i in range(cw * ch):
             chk[i * 4 : i * 4 + 4] = bytes((14, 21, 29, 255))
 
         poses = [
-            ("head_neutral",  0.00, -0.07,  0.09,  0.24, -0.24),
-            ("head_blink",   -0.05, -0.17,  0.17,  0.26, -0.26),
-            ("head_happy",    0.04, -0.20,  0.22,  2.15, -2.15),
-            ("head_focus",   -0.04, -0.01,  0.02,  0.14, -0.14),
+            # (head_key, h_rot, er_rot, el_rot, ar_rot, al_rot, rib_rot, tail_rot, arm_cheer)
+            ("head_neutral",  0.00, -0.05,  0.17, -0.06,  0.06,  0.04,  0.08, False),
+            ("head_blink",   -0.05, -0.17,  0.29, -0.02,  0.02,  0.10,  0.02, False),
+            ("head_happy",    0.04, -0.14,  0.28,  2.05, -2.05,  0.18,  0.26, True),
+            ("head_focus",   -0.04,  0.02,  0.08, -0.12,  0.12, -0.04,  0.14, False),
         ]
         j = rig["joints"]
-        for idx, (h_key, h_rot, er_rot, el_rot, ar_rot, al_rot) in enumerate(poses):
+        for idx, (h_key, h_rot, er_rot, el_rot, ar_rot, al_rot, rib_rot, t_rot, cheer_flip) in enumerate(poses):
             ox_tile = idx * 360
-            # Feet behind torso -> arms tucked cleanly -> torso (sage collar + coral tab) -> ears behind head -> head!
             hx = ox_tile + int(j["head"]["x"])
             hy = int(j["head"]["y"])
             ca, sa = math.cos(h_rot), math.sin(h_rot)
@@ -489,19 +549,23 @@ def main() -> None:
             el_x = int(round(hx + j["ear_l"]["dx"] * ca - j["ear_l"]["dy"] * sa))
             el_y = int(round(hy + j["ear_l"]["dx"] * sa + j["ear_l"]["dy"] * ca))
 
+            arm_dy = -10 if cheer_flip else 0
+            # Draw order: tail -> feet -> slim torso -> silk ribbon -> chest/cheer arms -> ears behind head -> head!
             draw_list = [
-                ("foot_r", ox_tile + int(j["foot_r"]["x"]), int(j["foot_r"]["y"]), j["foot_r"]["scale"], 0.0),
-                ("foot_l", ox_tile + int(j["foot_l"]["x"]), int(j["foot_l"]["y"]), j["foot_l"]["scale"], 0.0),
-                ("arm_r",  ox_tile + int(j["arm_r"]["x"]),  int(j["arm_r"]["y"]),  j["arm_r"]["scale"],  ar_rot),
-                ("arm_l",  ox_tile + int(j["arm_l"]["x"]),  int(j["arm_l"]["y"]),  j["arm_l"]["scale"],  al_rot),
-                ("torso",  ox_tile + int(j["torso"]["x"]),  int(j["torso"]["y"]),  j["torso"]["scale"],  0.0),
-                ("ear_r",  er_x, er_y, j["ear_r"]["scale"], h_rot + er_rot),
-                ("ear_l",  el_x, el_y, j["ear_l"]["scale"], h_rot + el_rot),
-                (h_key,    hx,   hy,   j["head"]["scale"],  h_rot),
+                ("tail",   ox_tile + int(j["tail"]["x"]),   int(j["tail"]["y"]),   j["tail"]["scale"],   t_rot,  False),
+                ("foot_r", ox_tile + int(j["foot_r"]["x"]), int(j["foot_r"]["y"]), j["foot_r"]["scale"], 0.0,    False),
+                ("foot_l", ox_tile + int(j["foot_l"]["x"]), int(j["foot_l"]["y"]), j["foot_l"]["scale"], 0.0,    False),
+                ("torso",  ox_tile + int(j["torso"]["x"]),  int(j["torso"]["y"]),  j["torso"]["scale"],  0.0,    False),
+                ("ribbon", ox_tile + int(j["ribbon"]["x"]), int(j["ribbon"]["y"]), j["ribbon"]["scale"], rib_rot, False),
+                ("arm_r",  ox_tile + int(j["arm_r"]["x"]),  int(j["arm_r"]["y"]) + arm_dy, j["arm_r"]["scale"], ar_rot, cheer_flip),
+                ("arm_l",  ox_tile + int(j["arm_l"]["x"]),  int(j["arm_l"]["y"]) + arm_dy, j["arm_l"]["scale"], al_rot, cheer_flip),
+                ("ear_r",  er_x, er_y, j["ear_r"]["scale"], h_rot + er_rot, False),
+                ("ear_l",  el_x, el_y, j["ear_l"]["scale"], h_rot + el_rot, False),
+                (h_key,    hx,   hy,   j["head"]["scale"],  h_rot,          False),
             ]
-            for key, dx_p, dy_p, sc, rot in draw_list:
+            for key, dx_p, dy_p, sc, rot, fx in draw_list:
                 buf, sw, sh, _, _, px, py = placements[key]
-                blit_rgba(cw, ch, chk, sw, sh, buf, dx_p, dy_p, scale=sc, rot_rad=rot, pivot_nx=px, pivot_ny=py)
+                blit_rgba(cw, ch, chk, sw, sh, buf, dx_p, dy_p, scale=sc, rot_rad=rot, pivot_nx=px, pivot_ny=py, flip_x=fx)
 
         write_rgba_png(Path(args.check_png), cw, ch, chk)
         print(f"RENDERED_CHECK={args.check_png}")

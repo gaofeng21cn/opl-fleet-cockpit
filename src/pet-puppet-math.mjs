@@ -263,6 +263,8 @@ export function sampleOwlPuppetPose(
       armRY: 0,
       armLRot: 0,
       armLY: 0,
+      tailRot: 0,
+      ribbonRot: 0,
     };
   }
 
@@ -533,6 +535,8 @@ export function sampleOwlPuppetPose(
     armRY: 0,
     armLRot: 0,
     armLY: 0,
+    tailRot: 0,
+    ribbonRot: 0,
   };
 }
 
@@ -589,6 +593,8 @@ export function sampleXunxunPuppetPose(
       armRY: 0,
       armLRot: 0,
       armLY: 0,
+      tailRot: 0,
+      ribbonRot: 0,
       wingRRot: 0,
       wingRY: 0,
       wingLRot: 0,
@@ -650,6 +656,9 @@ export function sampleXunxunPuppetPose(
   let armRY = -breathLag * 0.9;
   let armLRot = -breathLag * 0.035;
   let armLY = -breathLag * 0.9;
+  // Independent cotton-puff tail wag & silky coral swallowtail ribbon breeze follow-through!
+  let tailRot = Math.sin((ts / 2_300) * tau) * 0.09;
+  let ribbonRot = Math.sin(((ts - 160) / 2_100) * tau) * 0.10 + Math.sin((ts / 1_150) * tau) * 0.035;
 
   let footRY = 0;
   let footRRot = 0;
@@ -666,6 +675,8 @@ export function sampleXunxunPuppetPose(
     earLRot = 0.22 + breathLag * 0.03;
     armRRot = -0.05;
     armLRot = 0.05;
+    tailRot = Math.sin((ts / 4_400) * tau) * 0.03;
+    ribbonRot = 0.08 + breathLag * 0.03;
   } else if (isFailed) {
     const shakeWindow = (ts % 4_200) / 4_200;
     const shake = shakeWindow < 0.32 ? Math.sin((shakeWindow / 0.32) * tau) * Math.sin((shakeWindow / 0.32) * Math.PI) : 0;
@@ -678,16 +689,18 @@ export function sampleXunxunPuppetPose(
     earLRot = 0.24 - shake * 0.08;
     armRRot = -0.06;
     armLRot = 0.06;
+    tailRot = -0.04;
+    ribbonRot = 0.12 - shake * 0.06;
   } else if (isWaiting) {
-    // Cheerful double teardrop-arm wave + perky bouncing ears + crisp bunny attention hop!
+    // Cheerful double arm wave + perky bouncing ears + wagging cotton tail + fluttering ribbon!
     const waitCycle = (ts % 2_400) / 2_400;
     const waveEnv = waitCycle > 0.06 && waitCycle < 0.58
       ? Math.sin(((waitCycle - 0.06) / 0.52) * Math.PI)
       : 0;
     const waveOsc = Math.sin(((waitCycle - 0.06) / 0.52) * tau * 2.0);
-    armRRot = 1.66 * waveEnv + 0.24 * waveEnv * waveOsc;
-    armLRot = -0.42 * waveEnv - 0.14 * waveEnv * waveOsc;
-    armRY = -3 * waveEnv;
+    armRRot = 2.08 * waveEnv + 0.16 * waveEnv * waveOsc;
+    armLRot = -0.34 * waveEnv - 0.10 * waveEnv * waveOsc;
+    armRY = -10 * waveEnv;
 
     const hopEnv = waitCycle > 0.06 && waitCycle < 0.30
       ? Math.sin(((waitCycle - 0.06) / 0.24) * Math.PI)
@@ -696,9 +709,10 @@ export function sampleXunxunPuppetPose(
     torsoScaleX = 1 - 0.038 * hopEnv;
     torsoScaleY = 1 + 0.044 * hopEnv;
     headRot = -0.09 * (0.4 + 0.6 * waveEnv);
-    // Crisp joyful ear perk & follow-through flop!
     earRRot = 0.09 * waveEnv - 0.14 * hopEnv;
     earLRot = -0.09 * waveEnv + 0.14 * hopEnv;
+    tailRot = 0.24 * waveEnv * Math.sin((ts / 240) * tau) + 0.12 * hopEnv;
+    ribbonRot = -0.26 * hopEnv - 0.14 * waveEnv + 0.06 * waveOsc;
     if (hopEnv > 0.25) {
       footRY = 4 * hopEnv;
       footLY = 4 * hopEnv;
@@ -751,8 +765,10 @@ export function sampleXunxunPuppetPose(
     const typePulse = Math.sin((ts / (isTurbo ? 260 : 380)) * tau);
     armRRot = (0.34 * hopArc) * hopAmt + (1 - hopAmt) * (0.18 + 0.09 * typePulse);
     armLRot = (-0.34 * hopArc) * hopAmt + (1 - hopAmt) * (-0.18 + 0.09 * typePulse);
+    tailRot = (0.24 * hopArc + 0.10 * hopVel) * hopAmt + (1 - hopAmt) * (0.08 * Math.sin((ts / 900) * tau));
+    ribbonRot = (-0.28 * hopArc - 0.22 * patrol.velNorm) * hopAmt + (1 - hopAmt) * (-0.06 + 0.08 * Math.sin((ts / 1_450) * tau));
   } else {
-    // Calm CHILL / IDLE: serene figurine stillness with occasional cute one-ear curious twitch & soft head tilt
+    // Calm CHILL / IDLE: serene lightness with cute one-ear curious twitch & happy tail double-wag
     const earCycle = (ts % 6_800) / 6_800;
     const twitch = earCycle > 0.30 && earCycle < 0.58
       ? Math.sin(((earCycle - 0.30) / 0.28) * Math.PI)
@@ -762,6 +778,8 @@ export function sampleXunxunPuppetPose(
     earLRot = 0.02 * earLag + 0.05 * twitch;
     armRRot = 0.04 * twitch + breathLag * 0.026;
     armLRot = -0.04 * twitch - breathLag * 0.026;
+    tailRot += 0.18 * twitch * Math.sin((ts / 280) * tau);
+    ribbonRot -= 0.08 * twitch;
   }
 
   // Joyful rabbit binky leap (`jumping` / `done` / tap poke!)
@@ -784,7 +802,7 @@ export function sampleXunxunPuppetPose(
       jumpY = -42 * arc;
       sx = 1 - 0.042 * arc;
       sy = 1 + 0.052 * arc;
-      cheer = arc * (1.76 + 0.18 * Math.sin(lu * tau * 2.0));
+      cheer = arc * (2.05 + 0.16 * Math.sin(lu * tau * 2.0));
     } else {
       const su = (u - 0.72) / 0.28;
       const settle = Math.sin(su * Math.PI) * Math.exp(-su * 2.1);
@@ -799,8 +817,14 @@ export function sampleXunxunPuppetPose(
     torsoScaleY *= sy;
     armRRot = Math.max(armRRot, cheer);
     armLRot = Math.min(armLRot, -cheer);
+    if (cheer > 0.95) {
+      armRY -= 10 * Math.min(1, (cheer - 0.95) / 0.6);
+      armLY -= 10 * Math.min(1, (cheer - 0.95) / 0.6);
+    }
     earRRot -= cheer * 0.20;
     earLRot += cheer * 0.20;
+    tailRot = 0.26 * Math.sin(u * tau * 3.0);
+    ribbonRot = 0.16 * Math.min(1, cheer * 0.75);
     if (jumpY < -6) {
       footRY = 6.5;
       footLY = 6.5;
@@ -844,6 +868,8 @@ export function sampleXunxunPuppetPose(
     armRY,
     armLRot,
     armLY,
+    tailRot,
+    ribbonRot,
     wingRRot: 0,
     wingRY: 0,
     wingLRot: 0,

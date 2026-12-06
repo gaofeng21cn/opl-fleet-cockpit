@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""
+Bake any OPL Fleet Cockpit 2D Layered Cutout Puppet (`puppet-rig.json` +
+`puppet-atlas.webp`) into a strictly volume-locked, floor-grounded 1536x2288
+(8 columns x 11 rows, 192x208 per cell) RGBA WebP spritesheet compatible with
+Codex Desktop (`~/.codex/pets/<id>/spritesheet.webp`) and native iOS SpriteKit.
+
+Runs under Blender 5.3+ headless Python (zero external dependencies):
+  blender -b --factory-startup -P scripts/bake-puppet-spritesheet.py -- \
+    --rig public/pets/xunxun/puppet-rig.json \
+    --atlas public/pets/xunxun/puppet-atlas.webp \
+    --out /tmp/xunxun-spritesheet.webp
+"""
+
+import argparse
+import json
+import math
+from pathlib import Path
+import sys
+import bpy
+
+
+COLS = 8
+ROWS = 11
+CELL_W = 192
+CELL_H = 208
+SHEET_W = COLS * CELL_W
+SHEET_H = ROWS * CELL_H
+
+
+def parse_args() -> argparse.Namespace:
+    argv = sys.argv
+    if "--" in argv:
+        argv = argv[argv.index("--") + 1 :]
+    else:
+        argv = []
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--rig", required=True, help="Path to puppet-rig.json")
+    parser.add_argument("--atlas", required=True, help="Path to puppet-atlas.webp")
+    parser.add_argument("--out", required=True, help="Output 1536x2288 WebP spritesheet path")
+    parser.add_argument("--quality", type=int, default=90, help="WebP quality (default 90)")
+    return parser.parse_args(argv)
+
+
+def clamp01(v: float) -> float:
+    return 0.0 if v < 0.0 else (1.0 if v > 1.0 else v)
+
+
+def load_atlas_top_down(path: Path) -> tuple[int, int, bytearray]:
+    img = bpy.data.images.load(str(path.resolve()))
+    w, h = img.size
+    raw = list(img.pixels[:])
+    out = bytearray(w * h * 4)
+    stride = w * 4
+    for y in range(h):
+        sy = h - 1 - y
+        src_row = sy * stride
+        dst_row = y * stride
+        for i in range(stride):
+            out[dst_row + i] = int(clamp01(raw[src_row + i]) * 255.0 + 0.5)
+    bpy.data.images.remove(img)
+    return w, h, out
+
+
+def save_rgba_webp(path: Path, w: int, h: int, rgba_u8: bytearray, quality: int = 90) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img = bpy.data.images.new(name="baked_spritesheet_tmp", width=w, height=h, alpha=True, float_buffer=False)
+    pixels = [0.0] * (w * h * 4)
+    inv255 = 1.0 / 255.0
+    stride = w * 4
+    for y in range(h):
+        sy = h - 1 - y
+        src_off = sy * stride
+        dst_off = y * stride
+        for i in range(stride):
+            pixels[dst_off + i] = rgba_u8[src_off + i] * inv255
+    img.pixels.foreach_set(pixels)
+    img.update()
+
+    scene = bpy.context.scene
+    scene.render.image_settings.file_format = "WEBP"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.image_settings.quality = quality
+    img.save_render(str(path.resolve()), scene=scene)
+    bpy.data.images.remove(img)
+
+
+def sample_atlas_bilinear(
+    aw: int,
+    ah: int,
+    atlas: bytearray,
+    rx: int,
+    ry: int,
+    rw: int,
+    rh: int,
+    lx: float,
+    ly: float,
+) -> tuple[float, float, float, float]:
+    """Bilinearly sample premultiplied RGBA inside atlas part rect (rx, ry, rw, rh)."""
+    if lx < -0.5 or lx >= rw - 0.5 or ly < -0.5 or ly >= rh - 0.5:
+        return 0.0, 0.0, 0.0, 0.0
+    x0 = max(0, min(rw - 1, int(math.floor(lx))))
+    y0 = max(0, min(rh - 1, int(math.floor(ly))))
+    x1 = min(rw - 1, x0 + 1)
+    y1 = min(rh - 1, y0 + 1)
+    wx = clamp01(lx - x0)
+    wy = clamp01(ly - y0)
+
+    def fetch(px: int, py: int) -> tuple[float, float, float, float]:
+        o = ((ry + py) * aw + (rx + px)) * 4
+        a = atlas[o + 3] / 255.0
+        return atlas[o] * a, atlas[o + 1] * a, atlas[o + 2] * a, a
+
+    c00 = fetch(x0, y0)
+    c10 = fetch(x1, y0)
+    c01 = fetch(x0, y1)
+    c11 = fetch(x1, y1)
+    w00 = (1.0 - wx) * (1.0 - wy)
+    w10 = wx * (1.0 - wy)
+    w01 = (1.0 - wx) * wy
+    w11 = wx * wy
+
+    sa = c00[3] * w00 + c10[3] * w10 + c01[3] * w01 + c11[3] * w11
+    if sa <= 1e-4:
+        return 0.0, 0.0, 0.0, 0.0
+    sr = c00[0] * w00 + c10[0] * w10 + c01[0] * w01 + c11[0] * w11
+    sg = c00[1] * w00 + c10[1] * w10 + c01[1] * w01 + c11[1] * w11
+    sb = c00[2] * w00 + c10[2] * w10 + c01[2] * w01 + c11[2] * w11
+    return sr / sa, sg / sa, sb / sa, sa
+
+
+def mat_mul(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, float, float, float, float, float]:
+    """2D affine matrix multiply (a, b, c, d, tx, ty)."""
+    return (
+        a[0] * b[0] + a[2] * b[1],
+        a[1] * b[0] + a[3] * b[1],
+        a[0] * b[2] + a[2] * b[3],
+        a[1] * b[2] + a[3] * b[3],
+        a[0] * b[4] + a[2] * b[5] + a[4],
+        a[1] * b[4] + a[3] * b[5] + a[5],
+    )
+
+
+def mat_translate(tx: float, ty: float) -> tuple[float, float, float, float, float, float]:
+    return (1.0, 0.0, 0.0, 1.0, tx, ty)
+
+
+def mat_rotate(rad: float) -> tuple[float, float, float, float, float, float]:
+    c, s = math.cos(rad), math.sin(rad)
+    return (c, s, -s, c, 0.0, 0.0)
+
+
+def mat_scale(sx: float, sy: float) -> tuple[float, float, float, float, float, float]:
+    return (sx, 0.0, 0.0, sy, 0.0, 0.0)
+
+
+def mat_inv(m: tuple[float, float, float, float, float, float]) -> tuple[float, float, float, float, float, float]:
+    a, b, c, d, tx, ty = m
+    det = a * d - b * c
+    if abs(det) < 1e-8:
+        return (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    inv_det = 1.0 / det
+    ia = d * inv_det
+    ib = -b * inv_det
+    ic = -c * inv_det
+    id_ = a * inv_det
+    itx = -(ia * tx + ic * ty)
+    ity = -(ib * tx + id_ * ty)
+    return (ia, ib, ic, id_, itx, ity)
+
+
+def draw_part_into_cell(
+    cell_rgba: bytearray,
+    aw: int,
+    ah: int,
+    atlas: bytearray,
+    part: dict,
+    parent_mat: tuple[float, float, float, float, float, float],
+    x: float,
+    y: float,
+    scale: float,
+    rot_rad: float,
+    scale_x: float = 1.0,
+) -> None:
+    m = mat_mul(parent_mat, mat_translate(x, y))
+    if abs(rot_rad) > 1e-6:
+        m = mat_mul(m, mat_rotate(rot_rad))
+    m = mat_mul(m, mat_scale(scale * scale_x, scale))
+    dx_p = -part["w"] * part["pivotX"]
+    dy_p = -part["h"] * part["pivotY"]
+    m = mat_mul(m, mat_translate(dx_p, dy_p))
+    inv_m = mat_inv(m)
+
+    rx, ry, rw, rh = int(part["x"]), int(part["y"]), int(part["w"]), int(part["h"])
+    corners = [(0.0, 0.0), (rw, 0.0), (0.0, rh), (rw, rh)]
+    xs = [m[0] * cx + m[2] * cy + m[4] for cx, cy in corners]
+    ys = [m[1] * cx + m[3] * cy + m[5] for cx, cy in corners]
+    bx0 = max(0, int(math.floor(min(xs))) - 1)
+    by0 = max(0, int(math.floor(min(ys))) - 1)
+    bx1 = min(CELL_W - 1, int(math.ceil(max(xs))) + 1)
+    by1 = min(CELL_H - 1, int(math.ceil(max(ys))) + 1)
+
+    for py in range(by0, by1 + 1):
+        row_off = py * CELL_W
+        for px in range(bx0, bx1 + 1):
+            lx = inv_m[0] * px + inv_m[2] * py + inv_m[4]
+            ly = inv_m[1] * px + inv_m[3] * py + inv_m[5]
+            if lx < -0.5 or lx >= rw - 0.5 or ly < -0.5 or ly >= rh - 0.5:
+                continue
+            sr, sg, sb, sa = sample_atlas_bilinear(aw, ah, atlas, rx, ry, rw, rh, lx, ly)
+            if sa <= 0.008:
+                continue
+            do = (row_off + px) * 4
+            da = cell_rgba[do + 3] / 255.0
+            out_a = sa + da * (1.0 - sa)
+            if out_a > 1e-4:
+                inv_out = 1.0 / out_a
+                cell_rgba[do] = int(clamp01(((sr * sa + cell_rgba[do] * da * (1.0 - sa)) * inv_out) / 255.0) * 255.0)
+                cell_rgba[do + 1] = int(clamp01(((sg * sa + cell_rgba[do + 1] * da * (1.0 - sa)) * inv_out) / 255.0) * 255.0)
+                cell_rgba[do + 2] = int(clamp01(((sb * sa + cell_rgba[do + 2] * da * (1.0 - sa)) * inv_out) / 255.0) * 255.0)
+                cell_rgba[do + 3] = int(clamp01(out_a) * 255.0)
+
+
+def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
+    """Volume-conserving, floor-grounded keyframe pose for Codex/iOS 8x11 grid."""
+    u = col / float(COLS)
+    tau = math.pi * 2.0
+    wave = math.sin(u * tau)
+    arc = math.sin((col / 7.0) * math.pi)
+    breath = math.sin(u * tau)
+
+    pose = {
+        "expression": "head_neutral",
+        "rootY": 0.0,
+        "torsoY": -breath * 1.4,
+        "torsoRot": 0.0,
+        "torsoScaleX": 1.0 - breath * 0.012,
+        "torsoScaleY": 1.0 + breath * 0.012,
+        "headX": 0.0,
+        "headY": -breath * 1.1,
+        "headRot": 0.0,
+        "footRY": 0.0,
+        "footRRot": 0.0,
+        "footLY": 0.0,
+        "footLRot": 0.0,
+        "wingRRot": 0.0,
+        "wingLRot": 0.0,
+        "ledgerY": -breath * 1.1,
+        "ledgerRot": 0.0,
+        "ledgerScale": 1.0,
+        "earRRot": -0.02 * breath,
+        "earLRot": 0.02 * breath,
+        "armRRot": 0.03 * breath,
+        "armLRot": -0.03 * breath,
+        "tailRot": 0.08 * wave,
+        "ribbonRot": 0.09 * wave,
+    }
+
+    if row == 0:
+        # Idle + crisp blink on cols 3..4
+        if col in (3, 4):
+            pose["expression"] = "head_blink"
+        pose["headRot"] = math.sin(u * tau) * 0.025
+    elif row == 1:
+        # Clean locomotion stride / bunny hop
+        bounce = 0.5 - 0.5 * math.cos(u * tau * 2.0)
+        if species == "xunxun":
+            hop = 0.5 - 0.5 * math.cos(u * tau)
+            pose["rootY"] = -14.0 * hop
+            pose["footRY"] = 5.0 * hop
+            pose["footLY"] = 5.0 * hop
+            pose["earRRot"] = -0.15 * hop
+            pose["earLRot"] = 0.15 * hop
+            pose["armRRot"] = 0.34 * hop
+            pose["armLRot"] = -0.34 * hop
+            pose["ribbonRot"] = -0.24 * hop
+        else:
+            pose["rootY"] = -6.0 * bounce
+            pose["footRY"] = -max(0.0, wave) * 10.0
+            pose["footLY"] = -max(0.0, -wave) * 10.0
+            pose["wingRRot"] = 0.25 + 0.24 * wave
+            pose["wingLRot"] = -0.08 - 0.08 * wave
+        pose["torsoRot"] = 0.03 * wave
+    elif row == 2:
+        # Turn / look around
+        pose["expression"] = "head_focus" if col in (2, 3) else "head_neutral"
+        pose["headRot"] = 0.09 * wave
+        pose["headX"] = 4.0 * wave
+    elif row == 3:
+        # Friendly waving greeting
+        wave_env = math.sin((col / 7.0) * math.pi)
+        wiggle = math.sin((col / 7.0) * tau * 2.0)
+        pose["expression"] = "head_happy" if wave_env > 0.35 else "head_neutral"
+        pose["headRot"] = -0.08 * wave_env
+        pose["wingRRot"] = 1.05 * wave_env + 0.16 * wiggle * wave_env
+        pose["armRRot"] = 1.65 * wave_env + 0.22 * wiggle * wave_env
+        pose["armLRot"] = -0.35 * wave_env
+        pose["ribbonRot"] = -0.18 * wave_env
+    elif row == 4:
+        # Celebratory jump arc with happy smile
+        pose["expression"] = "head_happy"
+        if col == 0 or col == 7:
+            pose["rootY"] = 4.0
+            pose["torsoScaleX"] = 1.05
+            pose["torsoScaleY"] = 0.94
+        else:
+            ju = (col - 0.5) / 6.0
+            leap = math.sin(max(0.0, min(1.0, ju)) * math.pi)
+            pose["rootY"] = -34.0 * leap
+            pose["footRY"] = 6.0
+            pose["footLY"] = 6.0
+            pose["wingRRot"] = 1.05 * leap
+            pose["wingLRot"] = -0.45 * leap
+            pose["armRRot"] = 1.75 * leap
+            pose["armLRot"] = -1.75 * leap
+            pose["earRRot"] = -0.18 * leap
+            pose["earLRot"] = 0.18 * leap
+            pose["ribbonRot"] = -0.32 * leap
+    elif row == 5:
+        # Weary / error slump
+        pose["expression"] = "head_blink" if col in (2, 3, 4, 5) else "head_neutral"
+        pose["torsoY"] = 6.0 + (1.0 - breath) * 1.2
+        pose["torsoScaleX"] = 1.03
+        pose["torsoScaleY"] = 0.96
+        pose["headY"] = 5.0
+        pose["headRot"] = -0.06 + 0.08 * wave
+        pose["earRRot"] = -0.22
+        pose["earLRot"] = 0.22
+        pose["wingRRot"] = -0.06
+    elif row == 6:
+        # Attentive waiting wave & gentle bounce
+        hop = max(0.0, math.sin(u * tau))
+        pose["expression"] = "head_happy" if col in (2, 3, 4) else "head_neutral"
+        pose["rootY"] = -10.0 * hop
+        pose["wingRRot"] = 0.96 * arc
+        pose["armRRot"] = 1.50 * arc
+        pose["headRot"] = -0.10 * arc
+    elif row == 7:
+        # Active running / working at desk
+        pose["expression"] = "head_focus"
+        pulse = math.sin(u * tau * 2.0)
+        pose["torsoRot"] = 0.025 * wave
+        pose["wingRRot"] = 0.20 + 0.08 * pulse
+        pose["ledgerY"] = -5.0 + 1.8 * wave
+        pose["armRRot"] = 0.20 + 0.10 * pulse
+        pose["armLRot"] = -0.20 + 0.10 * pulse
+    elif row == 8:
+        # Calm nod / sleeping breath
+        pose["expression"] = "head_blink"
+        pose["torsoY"] = 6.0 + (1.0 - breath) * 1.5
+        pose["headY"] = 4.0 + (1.0 - breath) * 1.2
+        pose["headRot"] = 0.05 + 0.02 * breath
+        pose["earRRot"] = -0.20
+        pose["earLRot"] = 0.20
+    elif row == 9:
+        # Curious glance
+        pose["expression"] = "head_blink" if col == 4 else "head_neutral"
+        pose["headRot"] = 0.09 * math.sin(u * tau)
+        pose["earLRot"] = 0.08 * wave
+    elif row == 10:
+        # Deep focus ledger / inspection work
+        pose["expression"] = "head_focus"
+        pose["headRot"] = 0.07 + 0.03 * wave
+        pose["ledgerY"] = -10.0 + 2.0 * wave
+        pose["ledgerRot"] = -0.12
+        pose["armRRot"] = 0.22 + 0.08 * wave
+        pose["armLRot"] = -0.18 - 0.06 * wave
+
+    return pose
+
+
+def render_cell(
+    rig: dict,
+    aw: int,
+    ah: int,
+    atlas: bytearray,
+    row: int,
+    col: int,
+) -> bytearray:
+    cell = bytearray(CELL_W * CELL_H * 4)
+    species = rig.get("species", "ledger-owl")
+    parts = rig["parts"]
+    joints = rig["joints"]
+    lw = float(rig["logicalWidth"])
+    lh = float(rig["logicalHeight"])
+    ground_y = float(rig["groundY"])
+
+    # Fit puppet snugly inside 192x208 with floor pinned at y=199 (leaving generous ear headroom!)
+    fit_scale = min((CELL_W - 14.0) / lw, (CELL_H - 12.0) / lh)
+    origin_x = CELL_W * 0.5 - float(rig["centerX"]) * fit_scale
+    origin_y = 199.0 - ground_y * fit_scale
+
+    pose = sample_pose_for_cell(species, row, col)
+    root_mat = mat_mul(mat_translate(origin_x, origin_y), mat_scale(fit_scale, fit_scale))
+    root_mat = mat_mul(root_mat, mat_translate(0.0, pose["rootY"]))
+
+    # Optional fluffy cotton tail behind hip for Xunxun
+    if species == "xunxun" and "tail" in joints and "tail" in parts:
+        jt = joints["tail"]
+        draw_part_into_cell(
+            cell, aw, ah, atlas, parts["tail"], root_mat,
+            jt["x"], jt["y"] + pose["torsoY"] * 0.6, jt["scale"], jt.get("restRot", 0.0) + pose["tailRot"],
+        )
+
+    # Grounded feet
+    for fkey, dy_k, rot_k in (("foot_r", "footRY", "footRRot"), ("foot_l", "footLY", "footLRot")):
+        jf = joints[fkey]
+        draw_part_into_cell(
+            cell, aw, ah, atlas, parts[fkey], root_mat,
+            jf["x"], jf["y"] + pose[dy_k], jf["scale"], pose[rot_k],
+        )
+
+    # Torso hierarchy
+    jt = joints["torso"]
+    torso_mat = mat_mul(root_mat, mat_translate(jt["x"], jt["y"] + pose["torsoY"]))
+    torso_mat = mat_mul(torso_mat, mat_rotate(pose["torsoRot"]))
+    torso_mat = mat_mul(torso_mat, mat_scale(pose["torsoScaleX"], pose["torsoScaleY"]))
+    torso_mat = mat_mul(torso_mat, mat_translate(-jt["x"], -jt["y"]))
+
+    if species == "xunxun":
+        draw_part_into_cell(cell, aw, ah, atlas, parts["torso"], torso_mat, jt["x"], jt["y"], jt["scale"], 0.0)
+        if "ribbon" in joints and "ribbon" in parts:
+            jr = joints["ribbon"]
+            draw_part_into_cell(
+                cell, aw, ah, atlas, parts["ribbon"], torso_mat,
+                jr["x"], jr["y"], jr["scale"], jr.get("restRot", 0.0) + pose["ribbonRot"],
+            )
+        for akey, rot_k in (("arm_r", "armRRot"), ("arm_l", "armLRot")):
+            ja = joints[akey]
+            abs_rot = ja.get("restRot", 0.0) + pose[rot_k]
+            arm_sx = -1.0 if abs(abs_rot) > 0.95 else 1.0
+            arm_dy = -10.0 if arm_sx < 0 else 0.0
+            draw_part_into_cell(
+                cell, aw, ah, atlas, parts[akey], torso_mat,
+                ja["x"], ja["y"] + arm_dy, ja["scale"], abs_rot, arm_sx,
+            )
+
+        jh = joints["head"]
+        head_mat = mat_mul(torso_mat, mat_translate(jh["x"] + pose["headX"], jh["y"] + pose["headY"]))
+        head_mat = mat_mul(head_mat, mat_rotate(pose["headRot"]))
+        for ekey, rot_k in (("ear_r", "earRRot"), ("ear_l", "earLRot")):
+            je = joints[ekey]
+            draw_part_into_cell(
+                cell, aw, ah, atlas, parts[ekey], head_mat,
+                je["dx"], je["dy"], je["scale"], je.get("restRot", 0.0) + pose[rot_k],
+            )
+        h_part = parts.get(pose["expression"], parts["head_neutral"])
+        draw_part_into_cell(cell, aw, ah, atlas, h_part, head_mat, 0.0, 0.0, jh["scale"], 0.0)
+    else:
+        jwr = joints["wing_r"]
+        draw_part_into_cell(
+            cell, aw, ah, atlas, parts["wing_r"], torso_mat,
+            jwr["x"], jwr["y"], jwr["scale"], jwr.get("restRot", 0.0) + pose["wingRRot"],
+        )
+        draw_part_into_cell(cell, aw, ah, atlas, parts["torso"], torso_mat, jt["x"], jt["y"], jt["scale"], 0.0)
+        jl = joints["ledger"]
+        draw_part_into_cell(
+            cell, aw, ah, atlas, parts["ledger"], torso_mat,
+            jl["x"], jl["y"] + pose["ledgerY"], jl["scale"] * pose["ledgerScale"], jl.get("restRot", 0.0) + pose["ledgerRot"],
+        )
+        jwl = joints["wing_l"]
+        draw_part_into_cell(
+            cell, aw, ah, atlas, parts["wing_l"], torso_mat,
+            jwl["x"], jwl["y"], jwl["scale"], jwl.get("restRot", 0.0) + pose["wingLRot"],
+        )
+        jh = joints["head"]
+        head_mat = mat_mul(torso_mat, mat_translate(jh["x"] + pose["headX"], jh["y"] + pose["headY"]))
+        head_mat = mat_mul(head_mat, mat_rotate(pose["headRot"]))
+        h_part = parts.get(pose["expression"], parts["head_neutral"])
+        draw_part_into_cell(cell, aw, ah, atlas, h_part, head_mat, 0.0, 0.0, jh["scale"], 0.0)
+
+    return cell
+
+
+def main() -> None:
+    args = parse_args()
+    rig = json.loads(Path(args.rig).read_text())
+    aw, ah, atlas = load_atlas_top_down(Path(args.atlas))
+
+    sheet = bytearray(SHEET_W * SHEET_H * 4)
+    sheet_stride = SHEET_W * 4
+    cell_stride = CELL_W * 4
+
+    for row in range(ROWS):
+        for col in range(COLS):
+            cell = render_cell(rig, aw, ah, atlas, row, col)
+            dx0 = col * CELL_W
+            dy0 = row * CELL_H
+            for y in range(CELL_H):
+                src_o = y * cell_stride
+                dst_o = (dy0 + y) * sheet_stride + dx0 * 4
+                sheet[dst_o : dst_o + cell_stride] = cell[src_o : src_o + cell_stride]
+
+    out_path = Path(args.out).resolve()
+    save_rgba_webp(out_path, SHEET_W, SHEET_H, sheet, quality=args.quality)
+    print(f"BAKED_SPRITESHEET={out_path} ({SHEET_W}x{SHEET_H}, {out_path.stat().st_size:,} bytes)")
+
+
+if __name__ == "__main__":
+    main()

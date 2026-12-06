@@ -1,146 +1,174 @@
 {
-  "version": 1,
+  "version": 2,
   "species": "xunxun",
   "atlasWidth": 1024,
   "atlasHeight": 512,
   "logicalWidth": 360,
-  "logicalHeight": 464,
-  "groundY": 448,
+  "logicalHeight": 496,
+  "groundY": 474,
   "centerX": 180,
   "parts": {
     "head_neutral": {
       "x": 8,
       "y": 8,
-      "w": 176,
-      "h": 160,
+      "w": 166,
+      "h": 152,
       "pivotX": 0.5,
-      "pivotY": 0.85
+      "pivotY": 0.84
     },
     "head_blink": {
-      "x": 200,
+      "x": 186,
       "y": 8,
-      "w": 176,
-      "h": 160,
+      "w": 166,
+      "h": 152,
       "pivotX": 0.5,
-      "pivotY": 0.85
+      "pivotY": 0.84
     },
     "head_happy": {
-      "x": 392,
+      "x": 364,
       "y": 8,
-      "w": 176,
-      "h": 160,
+      "w": 166,
+      "h": 152,
       "pivotX": 0.5,
-      "pivotY": 0.85
+      "pivotY": 0.84
     },
     "head_focus": {
-      "x": 584,
+      "x": 542,
       "y": 8,
-      "w": 176,
-      "h": 160,
+      "w": 166,
+      "h": 152,
       "pivotX": 0.5,
-      "pivotY": 0.85
+      "pivotY": 0.84
     },
     "ear_r": {
-      "x": 780,
+      "x": 724,
       "y": 8,
-      "w": 80,
-      "h": 158,
-      "pivotX": 0.62,
+      "w": 74,
+      "h": 178,
+      "pivotX": 0.56,
       "pivotY": 0.88
     },
     "ear_l": {
-      "x": 880,
+      "x": 814,
       "y": 8,
-      "w": 80,
-      "h": 158,
-      "pivotX": 0.38,
+      "w": 74,
+      "h": 168,
+      "pivotX": 0.44,
       "pivotY": 0.88
+    },
+    "tail": {
+      "x": 908,
+      "y": 8,
+      "w": 76,
+      "h": 82,
+      "pivotX": 0.24,
+      "pivotY": 0.56
     },
     "torso": {
       "x": 8,
       "y": 204,
-      "w": 170,
-      "h": 178,
+      "w": 136,
+      "h": 190,
       "pivotX": 0.5,
       "pivotY": 0.84
     },
-    "arm_r": {
-      "x": 204,
+    "ribbon": {
+      "x": 194,
       "y": 204,
-      "w": 56,
-      "h": 106,
-      "pivotX": 0.64,
-      "pivotY": 0.22
+      "w": 116,
+      "h": 96,
+      "pivotX": 0.14,
+      "pivotY": 0.3
+    },
+    "arm_r": {
+      "x": 330,
+      "y": 204,
+      "w": 68,
+      "h": 122,
+      "pivotX": 0.56,
+      "pivotY": 0.12
     },
     "arm_l": {
-      "x": 284,
+      "x": 416,
       "y": 204,
-      "w": 56,
-      "h": 106,
-      "pivotX": 0.36,
-      "pivotY": 0.22
+      "w": 68,
+      "h": 122,
+      "pivotX": 0.44,
+      "pivotY": 0.12
     },
     "foot_r": {
-      "x": 368,
+      "x": 504,
       "y": 204,
-      "w": 72,
-      "h": 80,
-      "pivotX": 0.5,
-      "pivotY": 0.22
+      "w": 62,
+      "h": 74,
+      "pivotX": 0.46,
+      "pivotY": 0.14
     },
     "foot_l": {
-      "x": 464,
+      "x": 594,
       "y": 204,
-      "w": 72,
-      "h": 80,
-      "pivotX": 0.5,
-      "pivotY": 0.22
+      "w": 62,
+      "h": 74,
+      "pivotX": 0.54,
+      "pivotY": 0.14
     }
   },
   "joints": {
+    "tail": {
+      "x": 210,
+      "y": 374,
+      "scale": 0.78,
+      "restRot": 0.08
+    },
     "foot_r": {
-      "x": 148,
-      "y": 388,
-      "scale": 0.96
+      "x": 150,
+      "y": 412,
+      "scale": 0.95
     },
     "foot_l": {
-      "x": 210,
-      "y": 388,
-      "scale": 0.96
+      "x": 208,
+      "y": 413,
+      "scale": 0.93
     },
     "torso": {
       "x": 180,
-      "y": 394,
-      "scale": 0.96
+      "y": 390,
+      "scale": 0.8
     },
     "arm_r": {
-      "x": 120,
-      "y": 284,
-      "scale": 0.96,
-      "restRot": 0.24
+      "x": 147,
+      "y": 298,
+      "scale": 0.74,
+      "restRot": -0.06
     },
     "arm_l": {
-      "x": 240,
+      "x": 213,
+      "y": 298,
+      "scale": 0.74,
+      "restRot": 0.06
+    },
+    "ribbon": {
+      "x": 213,
       "y": 284,
-      "scale": 0.96,
-      "restRot": -0.24
+      "scale": 0.7,
+      "restRot": 0.04
     },
     "head": {
       "x": 180,
-      "y": 270,
-      "scale": 0.98
+      "y": 274,
+      "scale": 0.87
     },
     "ear_r": {
-      "dx": -36,
-      "dy": -108,
-      "scale": 0.92,
-      "restRot": -0.07
+      "dx": -25,
+      "dy": -93,
+      "scale": 0.85,
+      "restRot": -0.05
     },
     "ear_l": {
-      "dx": 36,
-      "dy": -108,
-      "scale": 0.92,
-      "restRot": 0.09
+      "dx": 27,
+      "dy": -93,
+      "scale": 0.85,
+      "restRot": 0.17
     }
   },
   "glowAnchors": {}
