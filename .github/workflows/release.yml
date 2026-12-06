@@ -257,10 +257,24 @@ jobs:
   release:
     needs: [docker, android]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout OPL release toolchain
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}/opl-release
+          ref: v1
+          path: .opl-release-toolchain
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ambient-ops-android-release
@@ -281,14 +295,44 @@ jobs:
             cd release-assets
             sha256sum Ambient-Ops-* OPL-Fleet-Cockpit-* kiosk-update.json > SHA256SUMS
           )
-      - name: Publish GitHub Release
+      - name: Generate unified Release Notes and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          OPL_RELEASE_NOTES_CODEX_API_KEY: ${{ secrets.OPL_RELEASE_NOTES_CODEX_API_KEY }}
         shell: bash
         run: |
+          node .opl-release-toolchain/scripts/release-note-writer/writer.mjs --prepare || true
+          node .opl-release-toolchain/scripts/release-note-writer/generate-product-notes.mjs \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$GITHUB_REF_NAME" \
+            --current-ref "$GITHUB_SHA" \
+            --product-name "OPL Fleet Cockpit" \
+            --distribution-profile cockpit-docker-kiosk \
+            --output "$RUNNER_TEMP/release-notes.md"
+          rm -rf .opl-release-toolchain
           gh release create "$GITHUB_REF_NAME" \
             release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "OPL Fleet Cockpit $GITHUB_REF_NAME" \
-            --generate-notes \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
             --verify-tag
+
+  emit-receipt:
+    needs: [docker, release]
+    if: ${{ always() && !cancelled() }}
+    permissions:
+      contents: read
+    uses: gaofeng21cn/opl-release/.github/workflows/reusable-emit-receipt.yml@v1
+    with:
+      subject_id: opl-fleet-cockpit
+      lane: stable
+      stage: ${{ needs.release.result == 'success' && 'verified' || 'blocked' }}
+      version: ${{ needs.docker.outputs.version }}
+      tag: ${{ github.ref_name }}
+      commit: ${{ github.sha }}
+      published_version: ${{ needs.release.result == 'success' && needs.docker.outputs.version || '' }}
+      published_tag: ${{ needs.release.result == 'success' && github.ref_name || '' }}
+      published_digest: ${{ needs.release.result == 'success' && needs.docker.outputs.digest || '' }}
+      blocker_code: ${{ needs.release.result != 'success' && 'release_publish_failed' || '' }}
+      blocker_message: ${{ needs.release.result != 'success' && 'OPL Fleet Cockpit release job did not succeed' || '' }}
