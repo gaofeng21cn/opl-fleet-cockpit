@@ -252,12 +252,12 @@ test("bundled Xunxun (循循) 2D cutout puppet atlas, rig, routing, and hopper p
 
   const rig = JSON.parse(rigText);
   assert.equal(rig.species, "xunxun");
-  for (const name of [...PUPPET_EXPRESSIONS, "ear_r", "ear_l", "torso", "arm_r", "arm_l", "foot_r", "foot_l"]) {
+  for (const name of [...PUPPET_EXPRESSIONS, "ear_r", "ear_l", "torso", "ribbon", "tail", "arm_r", "arm_l", "foot_r", "foot_l"]) {
     const part = rig.parts?.[name];
     assert.ok(part, `missing Xunxun part: ${name}`);
     assert.ok(part.x + part.w <= rig.atlasWidth && part.y + part.h <= rig.atlasHeight);
   }
-  for (const jointName of ["foot_r", "foot_l", "torso", "arm_r", "arm_l", "head", "ear_r", "ear_l"]) {
+  for (const jointName of ["tail", "foot_r", "foot_l", "torso", "ribbon", "arm_r", "arm_l", "head", "ear_r", "ear_l"]) {
     assert.ok(rig.joints?.[jointName], `missing Xunxun joint: ${jointName}`);
   }
 

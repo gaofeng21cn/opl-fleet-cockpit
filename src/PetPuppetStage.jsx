@@ -88,6 +88,7 @@ const SMOOTH_KEYS = [
   "headX", "headY", "headRot",
   "earRRot", "earLRot",
   "armRRot", "armRY", "armLRot", "armLY",
+  "tailRot", "ribbonRot",
   "wingRRot", "wingRY", "wingLRot", "wingLY",
   "ledgerX", "ledgerY", "ledgerRot", "ledgerScale",
   "footRY", "footRRot", "footLY", "footLRot",
@@ -367,7 +368,16 @@ export function PetPuppetStage({
       ctx.save();
       ctx.translate(pose.rootX, pose.rootY);
 
-      // 3a. Grounded Owl Talons (lift cleanly during walk strides & jumps)
+      // 3a. Optional wagging cotton-puff bunny tail behind hip
+      if (rig.species === "xunxun" && joints.tail && parts.tail) {
+        drawRigPart(
+          ctx, image, parts.tail,
+          joints.tail.x + pose.torsoX * 0.6, joints.tail.y + pose.torsoY * 0.6,
+          joints.tail.scale, (joints.tail.restRot || 0) + (pose.tailRot || 0),
+        );
+      }
+
+      // Grounded feet (lift cleanly during walk strides & jumps)
       drawRigPart(
         ctx, image, parts.foot_r,
         joints.foot_r.x, joints.foot_r.y + pose.footRY,
@@ -389,21 +399,32 @@ export function PetPuppetStage({
       ctx.translate(-joints.torso.x, -joints.torso.y);
 
       if (rig.species === "xunxun") {
-        // Minimalist matte-vinyl bunny (循循): arms behind/beside collar -> torso+collar -> head-coupled tall ears -> head!
-        drawRigPart(
-          ctx, image, parts.arm_r,
-          joints.arm_r.x, joints.arm_r.y + pose.armRY,
-          joints.arm_r.scale, (joints.arm_r.restRot || 0) + pose.armRRot,
-        );
-        drawRigPart(
-          ctx, image, parts.arm_l,
-          joints.arm_l.x, joints.arm_l.y + pose.armLY,
-          joints.arm_l.scale, (joints.arm_l.restRot || 0) + pose.armLRot,
-        );
+        // Slim agile 2.5D bunny (循循 v2): slim torso -> silk ribbon -> chest-tucked/raised arms -> head-coupled ears -> head!
         drawRigPart(
           ctx, image, parts.torso,
           joints.torso.x, joints.torso.y,
           joints.torso.scale, 0,
+        );
+        if (joints.ribbon && parts.ribbon) {
+          drawRigPart(
+            ctx, image, parts.ribbon,
+            joints.ribbon.x, joints.ribbon.y,
+            joints.ribbon.scale, (joints.ribbon.restRot || 0) + (pose.ribbonRot || 0),
+          );
+        }
+        const absArmR = (joints.arm_r.restRot || 0) + pose.armRRot;
+        const absArmL = (joints.arm_l.restRot || 0) + pose.armLRot;
+        const armRFlip = Math.abs(absArmR) > 0.95 ? -1 : 1;
+        const armLFlip = Math.abs(absArmL) > 0.95 ? -1 : 1;
+        drawRigPart(
+          ctx, image, parts.arm_r,
+          joints.arm_r.x, joints.arm_r.y + pose.armRY,
+          joints.arm_r.scale, absArmR, armRFlip, 1,
+        );
+        drawRigPart(
+          ctx, image, parts.arm_l,
+          joints.arm_l.x, joints.arm_l.y + pose.armLY,
+          joints.arm_l.scale, absArmL, armLFlip, 1,
         );
 
         const hx = joints.head.x + pose.headX;
