@@ -95,11 +95,11 @@ paths and credentials are outside the telemetry contract. Desktop senders pair
 once and sign snapshots with per-device keys.
 
 The Gateway ships the server and browser displays in one container, streaming live
-updates over SSE (`/api/v1/events`) with five desk-display views (theme-assimilated
+updates over SSE (`/api/v1/events`) with six desk-display views (theme-assimilated
 `Vibe` with curated `Hive`/`Piglets`/`Fleet`/`Reactor` stages paired 1-to-1 with the
 four cockpit themes, `Pulse` dual-channel oscilloscope, `Machines`, per-host
 species-aware multi-act `Pet` framed by a procedural pixel-art telemetry workbench,
-and standby `Chrono` clock/arena). Every computer preserves its own configured
+standby `Chrono` clock/arena, and cyberdeck `Matrix` BSP terminal/orbital radar wall). Every computer preserves its own configured
 pet identity (`v1` 9-row or `v2` 11-row) with anti-ghosting frame transitions,
 per-cell baseline stabilization, and smooth multi-station choreography, while
 built-in `Ledger Owl` and `Xunxun` (`循循`) hosts render via lightweight Canvas 2D

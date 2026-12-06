@@ -27,6 +27,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Terminal,
   Volume2,
   VolumeX,
   WifiOff,
@@ -107,6 +108,7 @@ import {
 } from "./vibe-stages.mjs";
 import { OscilloscopeCanvas } from "./OscilloscopeCanvas.jsx";
 import { GeekAudioEngine } from "./geek-audio.mjs";
+import { MatrixCockpitView } from "./MatrixCockpitView.jsx";
 
 const FLEET_COCKPIT_NAME = "OPL Fleet Cockpit";
 const FLEET_GATEWAY_NAME = "OPL Fleet Telemetry Gateway";
@@ -813,7 +815,7 @@ function Dashboard({ statusState, displayConnection }) {
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.target.closest("input, select, textarea")) return;
-      if (event.key >= "1" && event.key <= "5") {
+      if (event.key >= "1" && event.key <= String(VIEWS.length)) {
         navigateView(VIEWS[Number(event.key) - 1], true);
       } else if (event.key === "ArrowRight") {
         switchBy(1);
@@ -1080,6 +1082,24 @@ function Dashboard({ statusState, displayConnection }) {
             theme={theme}
             isKioskUa={isKioskUa}
             paused={effectivePaused}
+          />
+        ) : null}
+
+        {view === "matrix" ? (
+          <MatrixCockpitView
+            status={status}
+            fleet={fleet}
+            machines={status.machines}
+            selected={selectedMachine}
+            displayScope={displayScope}
+            theme={theme}
+            palette={palette}
+            reduceMotion={reduceMotion}
+            paused={effectivePaused}
+            isKioskUa={isKioskUa}
+            lastArrivalAt={lastArrivalAt}
+            tickerEntries={tickerEntries}
+            onSelectMachine={(id) => selectMachine(id)}
           />
         ) : null}
       </main>
@@ -2857,6 +2877,7 @@ function FloatingCapsule({
     ["machines", Monitor],
     ["pet", Bird],
     ["chrono", Clock3],
+    ["matrix", Terminal],
   ];
 
   return (
@@ -2939,6 +2960,7 @@ function BottomNav({
     ["machines", Monitor],
     ["pet", Bird],
     ["chrono", Clock3],
+    ["matrix", Terminal],
   ];
   const displayStatus = connection === "live" ? status.overallStatus : "stale";
 
