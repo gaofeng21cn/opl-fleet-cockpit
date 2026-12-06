@@ -1089,6 +1089,7 @@ function Dashboard({ statusState, displayConnection }) {
           <MatrixCockpitView
             status={status}
             fleet={fleet}
+            network={scopedNetwork}
             machines={status.machines}
             selected={selectedMachine}
             displayScope={displayScope}
