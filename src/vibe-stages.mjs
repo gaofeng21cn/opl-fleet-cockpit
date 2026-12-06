@@ -1433,63 +1433,80 @@ function drawCentralHive(context, cx, cy, radius, elapsed, visual, stateColor, p
   context.restore();
 }
 
-/* ==================== 2. PIGLETS SKIN (主题同化像素牧场 · 算力拱松露) ==================== */
+/* ==================== 2. PIGLETS SKIN (Q版牧场猪仔 · 算力拱松露) ==================== */
 
 /**
- * Strictly assimilates piglet colors into the active theme so CRT Green renders retro phosphor
- * green piglets, Avionics renders golden amber boars, and Dot Mono renders stark monochrome + red!
+ * Keeps the pasture backdrop, fences, and trough harmonized with the active Cockpit theme
+ * while giving the piglets themselves natural, adorable rosy/peach/blush-white piglet tones
+ * (so green meadow themes render cute pink piglets on green grass rather than green pigs).
  */
 export function resolvePigletPalette(themeId, palette) {
   const safeTheme = normalizeThemeId(themeId);
   if (safeTheme === "phosphor") {
     return {
-      coat: "#4ade80",
-      shade: "#16a34a",
-      snout: "#bbf7d0",
-      nostril: "#052e16",
-      cheek: "#2dd4bf",
-      hoof: "#14532d",
-      truffle: "#a3e635",
-      eye: "#022c22",
-      eyeSpark: "#dcfce7",
+      coat: "#ffb3c6",
+      shade: "#e57399",
+      snout: "#ffe4ec",
+      earInner: "#ff7fa6",
+      outline: "#3d1222",
+      nostril: "#471024",
+      cheek: "#ff5c8a",
+      hoof: "#4a1c2e",
+      truffle: "#facc15",
+      eye: "#1a0912",
+      eyeSpark: "#ffffff",
+      fence: palette.primary,
+      stageGlow: palette.primary,
     };
   }
   if (safeTheme === "amber") {
     return {
-      coat: "#f5cb78",
-      shade: "#d97706",
-      snout: "#fef08a",
-      nostril: "#451a03",
-      cheek: "#fb923c",
-      hoof: "#78350f",
+      coat: "#ffb5a7",
+      shade: "#e07a68",
+      snout: "#ffe5dc",
+      earInner: "#f28482",
+      outline: "#421712",
+      nostril: "#4a1812",
+      cheek: "#ff6b6b",
+      hoof: "#5c261c",
       truffle: "#ffb020",
-      eye: "#1c1004",
+      eye: "#1c0c08",
       eyeSpark: "#fffbeb",
+      fence: palette.secondary,
+      stageGlow: palette.primary,
     };
   }
   if (safeTheme === "nothing") {
     return {
-      coat: "#e4e4e7",
-      shade: "#71717a",
-      snout: "#ffffff",
-      nostril: "#09090b",
+      coat: "#f5ecee",
+      shade: "#c9aeb5",
+      snout: "#ffd6e0",
+      earInner: "#ff8fa3",
+      outline: "#18181b",
+      nostril: "#2b0d14",
       cheek: "#ff2d42",
       hoof: "#27272a",
       truffle: "#ff2d42",
       eye: "#09090b",
       eyeSpark: "#ffffff",
+      fence: palette.primary,
+      stageGlow: palette.accent,
     };
   }
   return {
-    coat: "#ff8fab",
-    shade: "#fb6f92",
-    snout: "#ffe5ec",
-    nostril: "#590d22",
-    cheek: "#ff4d6d",
-    hoof: "#3c162f",
+    coat: "#ff9ebb",
+    shade: "#e8648b",
+    snout: "#ffe3ec",
+    earInner: "#ff6b93",
+    outline: "#4a1228",
+    nostril: "#4a0e22",
+    cheek: "#ff4d7d",
+    hoof: "#4a1b33",
     truffle: palette.warn,
-    eye: "#090d14",
+    eye: "#160812",
     eyeSpark: "#ffffff",
+    fence: "#ff9ebb",
+    stageGlow: "#ff9ebb",
   };
 }
 
@@ -1501,15 +1518,15 @@ export function samplePigletPasture(width, height, elapsed, visual, palette) {
   }
 
   const scaleFactor = Math.max(0.85, Math.min(1.45, layout.minDim / 260));
-  const pigZoom = Math.min(1.22, 0.94 + (scaleFactor - 0.85) * 0.45);
+  const pigZoom = Math.min(1.32, 1.0 + (scaleFactor - 0.85) * 0.5);
   const field = buildStageField(layout, {
-    hubPad: Math.round(layout.hubRadius * 0.42) + 10,
-    nodePad: Math.round(13 * scaleFactor),
-    pillPadX: 15,
-    pillPadY: 12,
-    marginX: 26,
-    marginTop: 10,
-    marginBottom: 12,
+    hubPad: Math.round(layout.hubRadius * 0.48) + 12,
+    nodePad: Math.round(15 * scaleFactor),
+    pillPadX: 16,
+    pillPadY: 13,
+    marginX: 28,
+    marginTop: 12,
+    marginBottom: 14,
   });
   const meadowAnchors = buildMeadowAnchors(layout, field);
   const activity = clamp01(visual?.activity);
@@ -1517,12 +1534,12 @@ export function samplePigletPasture(width, height, elapsed, visual, palette) {
   const cacheRatio = clamp01((Number(visual?.cachePercent) || 0) / 100);
   const harvestWindow = Math.max(0.52, Math.min(0.82, 0.48 + cacheRatio * 0.34));
 
-  const maxHerd = width >= 620 ? 13 : 10;
+  const maxHerd = width >= 620 ? 11 : 8;
   const targetHerd = Math.max(
     3,
     Math.min(
       maxHerd,
-      Math.round(2.6 + foragingNodes.length * 1.45 + Math.max(activity, score) * 5.6),
+      Math.round(2.4 + foragingNodes.length * 1.25 + Math.max(activity, score) * 4.2),
     ),
   );
 
@@ -1544,7 +1561,7 @@ export function samplePigletPasture(width, height, elapsed, visual, palette) {
     const rx = roamRxBase * (0.76 + ((p * 29) % 6) * 0.08);
     const ry = roamRyBase * (0.76 + ((p * 43) % 6) * 0.08);
 
-    const boutMs = (4200 - owner.intensity * 950) + (p % 4) * 520;
+    const boutMs = (4600 - owner.intensity * 950) + (p % 4) * 560;
     const tau = elapsed / boutMs + p * R2_ALPHA_Y;
     const pauseStrength = 0.88;
     const s = tau - (pauseStrength / (Math.PI * 2)) * Math.sin(Math.PI * 2 * tau);
@@ -1587,13 +1604,13 @@ export function samplePigletPasture(width, height, elapsed, visual, palette) {
       rooting,
       sprint,
       carrying,
-      scale: (carrying ? 0.94 : 0.88) * pigZoom,
+      scale: (carrying ? 1.06 : 0.98) * pigZoom,
       alpha: 0.98,
       seedOffset: p * 137 + 41,
     });
   }
 
-  relaxAgentSpacing(piglets, 29 * scaleFactor, 20.5 * scaleFactor, field, 5);
+  relaxAgentSpacing(piglets, 34 * scaleFactor, 25 * scaleFactor, field, 5);
   piglets.sort((a, b) => a.y - b.y);
 
   return { layout, piglets, pasturePatches: meadowAnchors.slice(0, 8) };
@@ -1619,138 +1636,317 @@ function drawPixelPiglet(
   } = {},
 ) {
   const facingLeft = Math.cos(headingRad) < 0;
-  const stridePeriod = sleeping ? 2400 : rooting ? 115 : stroll ? 210 : sprint ? 68 : 98;
+  const stridePeriod = sleeping ? 2400 : rooting ? 165 : stroll ? 250 : sprint ? 102 : 142;
   const trotPhase = elapsed / stridePeriod;
+  const breath = sleeping ? Math.sin(elapsed / 950) * 0.045 : 0;
   const bounce = sleeping
     ? 0
     : rooting
-      ? Math.abs(Math.sin(trotPhase)) * 0.55
-      : Math.abs(Math.sin(trotPhase)) * (sprint ? 3.1 : stroll ? 1.1 : 2.0);
+      ? Math.abs(Math.sin(trotPhase)) * 0.45
+      : Math.abs(Math.sin(trotPhase)) * (sprint ? 2.6 : stroll ? 0.95 : 1.75);
   const pitch = sleeping
     ? 0
     : rooting
-      ? 0.19 + Math.sin(trotPhase * 2) * 0.055
-      : Math.sin(trotPhase * 2) * (sprint ? 0.08 : 0.042);
+      ? 0.22 + Math.sin(trotPhase * 2) * 0.045
+      : Math.sin(trotPhase * 2) * (sprint ? 0.07 : 0.036);
+  const outlineColor = pigColors.outline || pigColors.nostril || "#1a0b12";
+  const earInnerColor = pigColors.earInner || pigColors.shade;
 
   context.save();
   context.translate(x, y);
   context.globalAlpha = alpha;
 
+  // Soft ground shadow directly beneath the chubby belly
   context.fillStyle = "rgba(0, 0, 0, 0.42)";
-  const shadowRx = Math.max(2, (6.2 - bounce * 0.45) * scale);
+  const shadowRx = Math.max(3, (8.6 - bounce * 0.45) * scale);
   context.beginPath();
-  context.ellipse(0, 5.2 * scale, shadowRx, 1.9 * scale, 0, 0, Math.PI * 2);
+  context.ellipse(0, 7.0 * scale, shadowRx, 2.3 * scale, 0, 0, Math.PI * 2);
   context.fill();
 
+  // Playful dust puffs behind a sprinting piglet
   if (sprint && !sleeping && !rooting) {
     const dir = facingLeft ? 1 : -1;
     for (let d = 0; d < 2; d += 1) {
-      const puffPhase = ((elapsed / 240) + d * 0.5) % 1;
+      const puffPhase = ((elapsed / 280) + d * 0.5) % 1;
       context.globalAlpha = alpha * (1 - puffPhase) * 0.42;
-      context.fillStyle = bandanaColor || palette.secondary;
-      const px = dir * (6 + puffPhase * 6.5) * scale;
-      const py = (4.2 - puffPhase * 3.0 - d * 1.0) * scale;
-      context.fillRect(Math.round(px - 1), Math.round(py - 1), 2 * scale, 2 * scale);
+      context.fillStyle = pigColors.snout;
+      const px = dir * (8.5 + puffPhase * 7.0) * scale;
+      const py = (5.2 - puffPhase * 3.0 - d * 1.1) * scale;
+      context.beginPath();
+      context.arc(px, py, (1.8 - puffPhase * 0.8) * scale, 0, Math.PI * 2);
+      context.fill();
     }
     context.globalAlpha = alpha;
   }
 
   context.translate(0, -bounce * scale);
-  context.scale(facingLeft ? -scale : scale, scale);
+  context.scale((facingLeft ? -scale : scale) * (1 + breath * 0.5), scale * (1 - breath * 0.4));
   context.rotate(pitch);
 
-  const wag = sleeping ? 0.1 : Math.sin(elapsed / (rooting ? 54 : sprint ? 68 : 130)) * (rooting ? 1.15 : 0.9);
+  // 1. Curly spring pig tail on the round rump
+  const wag = sleeping ? 0.1 : Math.sin(elapsed / (rooting ? 90 : sprint ? 95 : 165)) * (rooting ? 0.9 : 0.7);
   context.strokeStyle = pigColors.shade;
-  context.lineWidth = 1.45;
+  context.lineWidth = 1.5;
+  context.lineCap = "round";
   context.beginPath();
-  context.arc(-6.8, -0.8 + wag * 0.7, 1.8, Math.PI * 0.25, Math.PI * 1.95);
+  context.moveTo(-8.4, -0.4);
+  context.bezierCurveTo(-11.2, -1.6 + wag, -11.4, -4.4 + wag, -9.2, -3.7 + wag * 0.7);
+  context.bezierCurveTo(-7.8, -3.2 + wag * 0.6, -8.5, -1.2 + wag * 0.5, -10.0, -1.8 + wag * 0.8);
   context.stroke();
 
+  // 2. Far-side chubby trotters (behind body)
+  const swing = sleeping
+    ? 0
+    : rooting
+      ? Math.sin(trotPhase) * 0.45
+      : Math.sin(trotPhase) * (sprint ? 2.1 : stroll ? 0.95 : 1.45);
   if (!sleeping) {
-    const swing = rooting ? Math.sin(trotPhase) * 0.45 : Math.sin(trotPhase) * (sprint ? 2.3 : stroll ? 1.1 : 1.65);
-    context.fillStyle = pigColors.hoof;
-    context.fillRect(Math.round(-4.6 + swing * 0.7), 2.8, 1.8, 2.4);
-    context.fillStyle = pigColors.shade;
-    context.fillRect(Math.round(-2.6 - swing * 0.7), 2.5, 1.8, 2.3);
-    context.fillStyle = pigColors.hoof;
-    context.fillRect(Math.round(2.0 - swing * 0.8), 2.8, 1.8, 2.4);
-    context.fillStyle = pigColors.shade;
-    context.fillRect(Math.round(3.8 + swing * 0.8), 2.5, 1.8, 2.3);
-  }
+    const drawLeg = (lx, ly, legColor) => {
+      context.fillStyle = legColor;
+      context.strokeStyle = outlineColor;
+      context.lineWidth = 0.85;
+      context.beginPath();
+      context.roundRect(lx - 1.35, ly, 2.7, 3.6, 1.1);
+      context.fill();
+      context.stroke();
+      context.fillStyle = pigColors.hoof;
+      context.beginPath();
+      context.roundRect(lx - 1.25, ly + 2.1, 2.5, 1.6, 0.7);
+      context.fill();
+    };
+    drawLeg(-3.0 - swing * 0.65, 3.1, pigColors.shade);
+    drawLeg(3.6 + swing * 0.65, 3.1, pigColors.shade);
 
-  context.fillStyle = pigColors.coat;
-  context.fillRect(-5.6, -3.4, 10.8, 6.6);
-  context.fillRect(-6.4, -2.2, 12.2, 4.4);
-  context.fillStyle = pigColors.snout;
-  context.globalAlpha = alpha * 0.48;
-  context.fillRect(-4.2, -3.4, 7.6, 1.3);
-  context.globalAlpha = alpha;
-
-  if (bandanaColor) {
-    context.fillStyle = bandanaColor;
-    context.fillRect(1.2, -3.1, 1.8, 6.2);
+    // 3. Plump round chibi body with subtle outline & warm back highlight
+    context.fillStyle = pigColors.coat;
+    context.strokeStyle = outlineColor;
+    context.lineWidth = 1.1;
     context.beginPath();
-    context.moveTo(1.1, 1.6);
-    context.lineTo(3.6, 2.4);
-    context.lineTo(1.7, 4.3);
-    context.closePath();
+    context.ellipse(-1.4, 0.2, 7.6, 5.7, 0, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+
+    // Soft belly shadow & dorsal highlight for 3D squishy volume
+    context.fillStyle = pigColors.shade;
+    context.globalAlpha = alpha * 0.28;
+    context.beginPath();
+    context.ellipse(-1.4, 3.4, 5.8, 2.0, 0, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = pigColors.snout;
+    context.globalAlpha = alpha * 0.36;
+    context.beginPath();
+    context.ellipse(-2.2, -3.1, 4.4, 1.5, -0.08, 0, Math.PI * 2);
+    context.fill();
+    context.globalAlpha = alpha;
+
+    // Near-side chubby trotters (in front of belly)
+    drawLeg(-5.2 + swing * 0.75, 3.4, pigColors.coat);
+    drawLeg(1.5 - swing * 0.75, 3.4, pigColors.coat);
+  } else {
+    // Cozy curled-up sleeping piglet body with tucked paws
+    context.fillStyle = pigColors.coat;
+    context.strokeStyle = outlineColor;
+    context.lineWidth = 1.1;
+    context.beginPath();
+    context.ellipse(-1.2, 1.2, 7.8, 5.3, 0, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+
+    context.fillStyle = pigColors.snout;
+    context.globalAlpha = alpha * 0.34;
+    context.beginPath();
+    context.ellipse(-2.0, -1.8, 4.5, 1.4, -0.06, 0, Math.PI * 2);
+    context.fill();
+    context.globalAlpha = alpha;
+
+    // Tucked little hooves resting neatly on the ground
+    context.fillStyle = pigColors.hoof;
+    context.beginPath();
+    context.ellipse(-4.6, 5.6, 1.7, 1.0, 0, 0, Math.PI * 2);
+    context.ellipse(2.0, 5.6, 1.7, 1.0, 0, 0, Math.PI * 2);
     context.fill();
   }
 
-  context.fillStyle = pigColors.coat;
-  context.fillRect(2.2, -4.4, 5.4, 6.2);
-  const earFlop = sleeping ? 0.5 : Math.sin(trotPhase + 0.8) * 0.65;
-  context.fillStyle = pigColors.shade;
-  context.fillRect(2.6, Math.round(-5.8 + earFlop), 2.5, 2.1);
-  context.fillRect(0.6, Math.round(-5.3 - earFlop * 0.5), 2.0, 1.6);
-
-  context.fillStyle = pigColors.snout;
-  context.fillRect(6.8, -2.5, 2.8, 3.6);
-  context.fillStyle = pigColors.nostril;
-  context.fillRect(8.1, -1.7, 0.9, 1.0);
-  context.fillRect(8.1, -0.1, 0.9, 1.0);
-
-  context.fillStyle = pigColors.cheek;
-  context.globalAlpha = alpha * 0.62;
-  context.fillRect(4.4, -0.4, 1.8, 1.3);
-  context.globalAlpha = alpha;
-
-  if (sleeping || rooting) {
-    context.fillStyle = pigColors.eye;
-    context.fillRect(4.5, -2.3, 2.1, 0.9);
-  } else if (carrying && sprint) {
-    context.strokeStyle = pigColors.eye;
-    context.lineWidth = 1.15;
+  // 4. Cute compact neck ribbon / bowtie accent (harness identity without bisecting the body)
+  if (bandanaColor) {
+    const ribbonY = sleeping ? 4.0 : 3.2;
+    context.fillStyle = bandanaColor;
+    context.strokeStyle = outlineColor;
+    context.lineWidth = 0.7;
     context.beginPath();
-    context.arc(5.3, -2.1, 1.15, Math.PI * 1.1, Math.PI * 1.9);
+    context.moveTo(2.4, ribbonY);
+    context.lineTo(0.2, ribbonY - 1.5);
+    context.lineTo(0.2, ribbonY + 1.5);
+    context.closePath();
+    context.moveTo(2.4, ribbonY);
+    context.lineTo(4.6, ribbonY - 1.4);
+    context.lineTo(4.6, ribbonY + 1.4);
+    context.closePath();
+    context.fill();
     context.stroke();
-  } else {
-    context.fillStyle = pigColors.eye;
-    context.fillRect(4.8, -3.0, 1.7, 1.8);
-    context.fillStyle = pigColors.eyeSpark;
-    context.fillRect(5.4, -2.9, 0.8, 0.8);
+    context.beginPath();
+    context.arc(2.4, ribbonY, 1.0, 0, Math.PI * 2);
+    context.fill();
   }
 
-  if (rooting && !sleeping) {
-    const dig = (elapsed / 180) % 1;
-    context.fillStyle = pigColors.truffle;
-    context.globalAlpha = alpha * (1 - dig) * 0.78;
-    context.fillRect(10.2 + dig * 2.5, 0.8 - dig * 2.6, 1.8, 1.8);
-    context.fillStyle = palette.primary;
-    context.globalAlpha = alpha * 0.55;
-    context.fillRect(9.6, 1.8, 1.5, 1.5);
-  } else if (carrying && !sleeping) {
-    const glowColor = bandanaColor || pigColors.truffle;
-    context.fillStyle = glowColor;
-    context.globalAlpha = alpha * 0.32;
+  // 5. Oversized round chibi head + floppy pig ears
+  const headY = sleeping ? 0.3 : -1.1;
+  const earFlop = sleeping ? 0.55 : Math.sin(trotPhase + 0.8) * 0.65;
+
+  // Far ear (behind head)
+  context.fillStyle = pigColors.shade;
+  context.strokeStyle = outlineColor;
+  context.lineWidth = 0.95;
+  context.beginPath();
+  context.moveTo(5.2, headY - 3.9);
+  context.quadraticCurveTo(7.4, headY - 7.4 + earFlop * 0.4, 8.2, headY - 4.4 + earFlop * 0.5);
+  context.quadraticCurveTo(7.4, headY - 3.1, 5.6, headY - 3.3);
+  context.closePath();
+  context.fill();
+  context.stroke();
+
+  // Plump round head
+  context.fillStyle = pigColors.coat;
+  context.strokeStyle = outlineColor;
+  context.lineWidth = 1.1;
+  context.beginPath();
+  context.ellipse(4.4, headY, 5.4, 5.0, 0, 0, Math.PI * 2);
+  context.fill();
+  context.stroke();
+
+  // Soft forehead sheen
+  context.fillStyle = pigColors.snout;
+  context.globalAlpha = alpha * 0.34;
+  context.beginPath();
+  context.ellipse(3.8, headY - 2.9, 2.6, 1.1, -0.15, 0, Math.PI * 2);
+  context.fill();
+  context.globalAlpha = alpha;
+
+  // Near floppy ear (rounded triangular pig ear with inner-ear tint)
+  context.fillStyle = pigColors.coat;
+  context.strokeStyle = outlineColor;
+  context.lineWidth = 1.0;
+  context.beginPath();
+  context.moveTo(1.2, headY - 3.0);
+  context.quadraticCurveTo(0.2, headY - 7.8 + earFlop, 3.8, headY - 6.6 + earFlop * 0.7);
+  context.quadraticCurveTo(5.2, headY - 5.2 + earFlop * 0.4, 3.8, headY - 2.8);
+  context.closePath();
+  context.fill();
+  context.stroke();
+
+  context.fillStyle = earInnerColor;
+  context.globalAlpha = alpha * 0.68;
+  context.beginPath();
+  context.moveTo(1.8, headY - 3.5);
+  context.quadraticCurveTo(1.4, headY - 6.2 + earFlop * 0.85, 3.4, headY - 5.5 + earFlop * 0.6);
+  context.quadraticCurveTo(4.0, headY - 4.4, 3.1, headY - 3.3);
+  context.closePath();
+  context.fill();
+  context.globalAlpha = alpha;
+
+  // 6. Iconic chubby oval pig snout with two crisp vertical oval nostrils
+  const snoutX = 9.0;
+  const snoutY = headY + 0.75;
+  context.fillStyle = pigColors.snout;
+  context.strokeStyle = pigColors.shade;
+  context.lineWidth = 1.05;
+  context.beginPath();
+  context.ellipse(snoutX, snoutY, 3.15, 2.45, 0.05, 0, Math.PI * 2);
+  context.fill();
+  context.stroke();
+
+  // Snout highlight
+  context.fillStyle = pigColors.eyeSpark;
+  context.globalAlpha = alpha * 0.5;
+  context.beginPath();
+  context.ellipse(snoutX - 0.3, snoutY - 1.35, 1.3, 0.45, 0, 0, Math.PI * 2);
+  context.fill();
+  context.globalAlpha = alpha;
+
+  // Two clearly spaced dark oval nostrils
+  context.fillStyle = pigColors.nostril;
+  context.beginPath();
+  context.ellipse(snoutX - 0.85, snoutY + 0.05, 0.58, 0.98, 0, 0, Math.PI * 2);
+  context.ellipse(snoutX + 0.92, snoutY + 0.05, 0.58, 0.98, 0, 0, Math.PI * 2);
+  context.fill();
+
+  // 7. Soft rosy cheek blush
+  context.fillStyle = pigColors.cheek;
+  context.globalAlpha = alpha * 0.56;
+  context.beginPath();
+  context.ellipse(5.3, headY + 2.1, 1.55, 0.95, 0, 0, Math.PI * 2);
+  context.fill();
+  context.globalAlpha = alpha;
+
+  // 8. Expressive kawaii eyes
+  const eyeX = 5.7;
+  const eyeY = headY - 0.85;
+  if (sleeping) {
+    // Peaceful curved closed eye (u)
+    context.strokeStyle = pigColors.eye;
+    context.lineWidth = 1.25;
+    context.lineCap = "round";
     context.beginPath();
-    context.arc(11.3, -1.0, 3.0, 0, Math.PI * 2);
+    context.arc(eyeX, eyeY - 0.2, 1.3, Math.PI * 0.14, Math.PI * 0.86);
+    context.stroke();
+  } else if (rooting || (carrying && sprint)) {
+    // Joyful upward smiling arc (^) — sweet when snuffling truffles or happily sprinting
+    context.strokeStyle = pigColors.eye;
+    context.lineWidth = 1.3;
+    context.lineCap = "round";
+    context.beginPath();
+    context.arc(eyeX, eyeY + 0.45, 1.35, Math.PI * 1.12, Math.PI * 1.88);
+    context.stroke();
+  } else {
+    // Big sparkling glossy eye
+    context.fillStyle = pigColors.eye;
+    context.beginPath();
+    context.arc(eyeX, eyeY, 1.42, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = pigColors.eyeSpark;
+    context.beginPath();
+    context.arc(eyeX + 0.48, eyeY - 0.5, 0.56, 0, Math.PI * 2);
+    context.fill();
+    context.beginPath();
+    context.arc(eyeX - 0.45, eyeY + 0.5, 0.26, 0, Math.PI * 2);
+    context.fill();
+  }
+
+  // 9. Cute truffle / rooting animation positioned cleanly without obscuring the snout
+  if (rooting && !sleeping) {
+    const dig = (elapsed / 220) % 1;
+    context.fillStyle = pigColors.truffle;
+    context.globalAlpha = alpha * (1 - dig) * 0.85;
+    context.beginPath();
+    context.arc(11.4 + dig * 2.8, 2.8 - dig * 3.0, 1.25, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = palette.primary;
+    context.globalAlpha = alpha * 0.65;
+    context.beginPath();
+    context.arc(10.6, 4.2, 1.0, 0, Math.PI * 2);
+    context.fill();
+  } else if (carrying && !sleeping) {
+    // Glowing golden truffle carried neatly below the chin + tiny sparkle
+    const glowColor = bandanaColor || pigColors.truffle;
+    const tx = 10.6;
+    const ty = headY + 3.6;
+    context.fillStyle = glowColor;
+    context.globalAlpha = alpha * 0.28;
+    context.beginPath();
+    context.arc(tx, ty, 3.2, 0, Math.PI * 2);
     context.fill();
     context.globalAlpha = alpha;
     context.fillStyle = pigColors.truffle;
-    context.fillRect(10.0, -2.3, 2.6, 2.6);
+    context.strokeStyle = outlineColor;
+    context.lineWidth = 0.75;
+    context.beginPath();
+    context.arc(tx, ty, 1.85, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
     context.fillStyle = pigColors.eyeSpark;
-    context.fillRect(10.5, -1.9, 0.9, 0.9);
+    context.beginPath();
+    context.arc(tx - 0.5, ty - 0.55, 0.55, 0, Math.PI * 2);
+    context.fill();
   }
 
   context.restore();
@@ -1765,7 +1961,7 @@ function paintPigletsSkin(context, width, height, elapsed, visual, palette, hitT
   const { cx, cy, minDim, hubRadius, nodeR, nodePositions } = layout;
   const pixel = Math.max(2, Math.round(minDim / 92));
 
-  drawThemeBackdrop(context, width, height, elapsed, themeId, pigColors.coat, 0.09 + activity * 0.18, palette, {
+  drawThemeBackdrop(context, width, height, elapsed, themeId, pigColors.stageGlow || pigColors.coat, 0.09 + activity * 0.18, palette, {
     gridStep: Math.max(20, pixel * 8),
   });
 
@@ -1799,7 +1995,7 @@ function paintPigletsSkin(context, width, height, elapsed, visual, palette, hitT
   if (visual?.arrivalAgeMs >= 0 && visual.arrivalAgeMs < 1100) {
     const p = visual.arrivalAgeMs / 1100;
     context.save();
-    context.strokeStyle = pigColors.coat;
+    context.strokeStyle = pigColors.fence || pigColors.coat;
     context.globalAlpha = (1 - p) * 0.48;
     context.lineWidth = 1.8;
     context.beginPath();
@@ -1839,12 +2035,13 @@ function drawPigletPaddock(context, node, radius, elapsed, pigColors, palette) {
   context.save();
   const isWaiting = node.petState === "waiting";
   const isFault = node.petState === "failed";
+  const fenceTone = pigColors.fence || pigColors.coat;
   const borderColor = isWaiting
     ? palette.warn
     : isFault
       ? palette.danger
       : node.foraging
-        ? pigColors.coat
+        ? fenceTone
         : node.hovering
           ? palette.secondary
           : palette.muted;
@@ -1855,64 +2052,12 @@ function drawPigletPaddock(context, node, radius, elapsed, pigColors, palette) {
       node.x,
       node.y,
       radius * 2.05,
-      isWaiting ? palette.warn : pigColors.coat,
+      isWaiting ? palette.warn : fenceTone,
       isWaiting ? 0.26 : 0.12 + node.intensity * 0.16,
     );
   }
 
   const strollCount = node.hovering ? Math.max(1, Math.min(6, node.sessions)) : 0;
-  if (strollCount > 0) {
-    const orbitR = radius + 8.5;
-    context.strokeStyle = palette.secondary;
-    context.globalAlpha = 0.22;
-    context.lineWidth = 1;
-    context.setLineDash([2, 4]);
-    context.beginPath();
-    context.arc(node.x, node.y, orbitR, 0, Math.PI * 2);
-    context.stroke();
-    context.setLineDash([]);
-
-    for (let s = 0; s < strollCount; s += 1) {
-      const a = elapsed * 0.00042 + (s / strollCount) * Math.PI * 2 + node.angle;
-      const px = node.x + Math.cos(a) * orbitR;
-      const py = node.y + Math.sin(a) * orbitR;
-      drawPixelPiglet(
-        context,
-        px,
-        py,
-        a + Math.PI * 0.5,
-        pickUnitColor(node, s),
-        pigColors,
-        palette,
-        elapsed + s * 110,
-        { scale: 0.72, stroll: true, alpha: 0.92 },
-      );
-    }
-  } else if (!node.foraging && !isFault) {
-    drawPixelPiglet(
-      context,
-      node.x,
-      node.y - radius - 5.5,
-      0,
-      isWaiting ? palette.warn : palette.muted,
-      pigColors,
-      palette,
-      elapsed,
-      { scale: 0.68, sleeping: !isWaiting, stroll: isWaiting, alpha: isWaiting ? 0.95 : 0.72 },
-    );
-    if (!isWaiting) {
-      const zPhase = loadParticlePhase(elapsed, 3400, (node.angle + Math.PI) / (Math.PI * 2));
-      drawDotGlyph(
-        context,
-        "Z",
-        node.x + 7 + zPhase * 7,
-        node.y - radius - 12 - zPhase * 9,
-        1.2,
-        palette.secondary,
-        Math.sin(zPhase * Math.PI) * 0.65,
-      );
-    }
-  }
 
   context.fillStyle = palette.bg;
   context.globalAlpha = node.active || isWaiting ? 0.96 : 0.55;
@@ -1961,7 +2106,60 @@ function drawPigletPaddock(context, node, radius, elapsed, pigColors, palette) {
     drawCornerLockBrackets(context, node.x, node.y, radius + 5.5, 5, elapsed, palette.warn);
   }
 
-  drawNodeBadgeAndLabel(context, node, radius, strollCount > 0 ? 7 : 3.5, palette);
+  drawNodeBadgeAndLabel(context, node, radius, strollCount > 0 ? 14 : 3.5, palette);
+
+  if (strollCount > 0) {
+    const orbitR = radius + 9.5;
+    context.strokeStyle = palette.secondary;
+    context.globalAlpha = 0.22;
+    context.lineWidth = 1;
+    context.setLineDash([2, 4]);
+    context.beginPath();
+    context.arc(node.x, node.y, orbitR, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+
+    for (let s = 0; s < strollCount; s += 1) {
+      const a = elapsed * 0.00038 + (s / strollCount) * Math.PI * 2 + node.angle;
+      const px = node.x + Math.cos(a) * orbitR;
+      const py = node.y + Math.sin(a) * orbitR;
+      drawPixelPiglet(
+        context,
+        px,
+        py,
+        a + Math.PI * 0.5,
+        pickUnitColor(node, s),
+        pigColors,
+        palette,
+        elapsed + s * 110,
+        { scale: 0.84, stroll: true, alpha: 0.94 },
+      );
+    }
+  } else if (!node.foraging && !isFault) {
+    drawPixelPiglet(
+      context,
+      node.x,
+      node.y - radius - 8.5,
+      0,
+      isWaiting ? palette.warn : palette.muted,
+      pigColors,
+      palette,
+      elapsed,
+      { scale: 0.88, sleeping: !isWaiting, stroll: isWaiting, alpha: isWaiting ? 0.96 : 0.86 },
+    );
+    if (!isWaiting) {
+      const zPhase = loadParticlePhase(elapsed, 3400, (node.angle + Math.PI) / (Math.PI * 2));
+      drawDotGlyph(
+        context,
+        "Z",
+        node.x + 10 + zPhase * 7,
+        node.y - radius - 16 - zPhase * 9,
+        1.25,
+        palette.secondary,
+        Math.sin(zPhase * Math.PI) * 0.72,
+      );
+    }
+  }
   context.restore();
 }
 
@@ -1973,8 +2171,9 @@ function drawCentralTrough(context, cx, cy, radius, elapsed, visual, pigColors, 
   const pulse = 0.5 + 0.5 * Math.sin(elapsed / Math.max(220, 760 - activity * 440));
   const rot = elapsed * (hasTps ? 0.00018 + activity * 0.00055 : 0.00005);
 
+  const fenceTone = pigColors.fence || pigColors.coat;
   context.save();
-  context.strokeStyle = pigColors.coat;
+  context.strokeStyle = fenceTone;
   context.globalAlpha = hasTps ? 0.34 + activity * 0.32 : 0.15;
   context.lineWidth = 1.5;
   context.setLineDash([5, 5]);
@@ -2013,7 +2212,7 @@ function drawCentralTrough(context, cx, cy, radius, elapsed, visual, pigColors, 
     context.fill();
   }
 
-  context.strokeStyle = hasTps ? pigColors.coat : stateColor;
+  context.strokeStyle = hasTps ? fenceTone : stateColor;
   context.globalAlpha = hasTps ? 0.96 : 0.62;
   context.lineWidth = 2.2;
   drawPolygonPath(context, cx, cy, radius * 1.04, 8, Math.PI / 8);
@@ -2026,7 +2225,7 @@ function drawCentralTrough(context, cx, cy, radius, elapsed, visual, pigColors, 
     radius,
     compactNum(visual?.tps),
     visual?.scope === "host" ? "HOST PEN" : "PIG PEN",
-    hasTps ? pigColors.coat : stateColor,
+    hasTps ? fenceTone : stateColor,
     palette,
   );
   context.restore();

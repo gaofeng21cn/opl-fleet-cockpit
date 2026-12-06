@@ -53,16 +53,15 @@ test("VIBE_SKINS curates hive, piglets, fleet, and reactor with 1-to-1 theme pai
   assert.equal(nextVibeSkin("fleet", -1), "piglets");
 });
 
-test("resolvePigletPalette and harnessPresentation strictly assimilate non-obsidian themes without off-palette pink", () => {
+test("resolvePigletPalette gives piglets natural rosy/peach coats while harnessPresentation assimilates non-obsidian themes", () => {
   for (const themeId of ["phosphor", "amber", "nothing"]) {
     const palette = themeCanvasPalette(themeId);
     const pigPalette = resolvePigletPalette(themeId, palette);
-    for (const hex of [pigPalette.coat, pigPalette.shade, pigPalette.snout]) {
-      assert.ok(
-        !/#ff8fab|#fb6f92|#ffe5ec|#f472b6/i.test(hex),
-        `theme ${themeId} piglet palette leaked off-theme pink: ${hex}`,
-      );
-    }
+    assert.ok(
+      !/#4ade80|#5ef296|#16a34a|#1ea855/i.test(pigPalette.coat),
+      `theme ${themeId} should render natural piglet coat rather than green: ${pigPalette.coat}`,
+    );
+    assert.ok(pigPalette.fence && pigPalette.stageGlow, `theme ${themeId} should keep theme-matched pasture fence & glow`);
     const claudeMeta = harnessPresentation("claude", themeId);
     const codexMeta = harnessPresentation("codex", themeId);
     assert.notEqual(claudeMeta.color, harnessPresentation("claude", "obsidian").color);
