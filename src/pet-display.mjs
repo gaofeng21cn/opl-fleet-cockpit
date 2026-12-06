@@ -8,8 +8,10 @@ export const DEFAULT_V2_PET_HASH = "e90f5ed1271bc6de6614b2998dea788fb6a0fb3ca988
 export const DEFAULT_V2_PET_URL = "/pets/ledger-owl/spritesheet-v2.webp";
 export const DEFAULT_OWL_PUPPET_RIG_URL = "/pets/ledger-owl/puppet-rig.json";
 export const DEFAULT_OWL_PUPPET_ATLAS_URL = "/pets/ledger-owl/puppet-atlas.webp";
+export const BAKED_OWL_PUPPET_V2_HASH = "d132ae2ddff5cb009247d24b4fdd902d8eac895e97bfcb7ff198595cf5b40675";
 export const XUNXUN_PET_ID = "xunxun";
 export const XUNXUN_PET_HASH = "186ec54a0c48e7c2a3f26e69fee8af09ed3f9dbef662b62f749692ee2768635a";
+export const BAKED_XUNXUN_PUPPET_V2_HASH = "843564f5e85643200da1afe33528c1be110c11bbf70ad2867b3624ebe4cf0a6b";
 export const DEFAULT_XUNXUN_PUPPET_RIG_URL = "/pets/xunxun/puppet-rig.json";
 export const DEFAULT_XUNXUN_PUPPET_ATLAS_URL = "/pets/xunxun/puppet-atlas.webp";
 const CONTENT_ADDRESSED_URL = /^\/api\/v1\/pets\/[a-f0-9]{64}(?:\.webp)?$/;
@@ -95,8 +97,8 @@ function isLegacyBundledOwl(pet) {
 
 function isBundledLedgerOwl(pet) {
   if (!pet || String(pet.id || "").toLowerCase() !== DEFAULT_V2_PET_ID) return false;
-  const hash = pet.assetHash || null;
-  if (!hash || hash === DEFAULT_V2_PET_HASH || hash === LEGACY_PET_HASH) {
+  const hash = String(pet.assetHash || "").trim().toLowerCase() || null;
+  if (!hash || hash === DEFAULT_V2_PET_HASH || hash === LEGACY_PET_HASH || hash === BAKED_OWL_PUPPET_V2_HASH) {
     return true;
   }
   const url = String(pet.assetUrl || "");
@@ -108,9 +110,9 @@ function isBundledXunxun(pet) {
   const id = String(pet.id || "").trim().toLowerCase();
   const displayName = String(pet.displayName || "").trim();
   const hash = String(pet.assetHash || "").trim().toLowerCase();
-  if (hash === XUNXUN_PET_HASH) return true;
+  if (hash === XUNXUN_PET_HASH || hash === BAKED_XUNXUN_PUPPET_V2_HASH) return true;
   if (id === XUNXUN_PET_ID || displayName === "循循") {
-    return !hash || hash === XUNXUN_PET_HASH;
+    return !hash || hash === XUNXUN_PET_HASH || hash === BAKED_XUNXUN_PUPPET_V2_HASH;
   }
   return false;
 }

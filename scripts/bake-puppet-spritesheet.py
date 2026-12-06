@@ -293,9 +293,9 @@ def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
         pose["expression"] = "head_happy" if wave_env > 0.35 else "head_neutral"
         pose["headRot"] = -0.08 * wave_env
         pose["wingRRot"] = 1.05 * wave_env + 0.16 * wiggle * wave_env
-        pose["armRRot"] = 1.65 * wave_env + 0.22 * wiggle * wave_env
+        pose["armRRot"] = 2.02 * wave_env + 0.16 * wiggle * wave_env
         pose["armLRot"] = -0.35 * wave_env
-        pose["ribbonRot"] = -0.18 * wave_env
+        pose["ribbonRot"] = 0.12 * wave_env
     elif row == 4:
         # Celebratory jump arc with happy smile
         pose["expression"] = "head_happy"
@@ -311,11 +311,11 @@ def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
             pose["footLY"] = 6.0
             pose["wingRRot"] = 1.05 * leap
             pose["wingLRot"] = -0.45 * leap
-            pose["armRRot"] = 1.75 * leap
-            pose["armLRot"] = -1.75 * leap
+            pose["armRRot"] = 2.05 * leap
+            pose["armLRot"] = -2.05 * leap
             pose["earRRot"] = -0.18 * leap
             pose["earLRot"] = 0.18 * leap
-            pose["ribbonRot"] = -0.32 * leap
+            pose["ribbonRot"] = 0.16 * leap
     elif row == 5:
         # Weary / error slump
         pose["expression"] = "head_blink" if col in (2, 3, 4, 5) else "head_neutral"
@@ -333,7 +333,7 @@ def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
         pose["expression"] = "head_happy" if col in (2, 3, 4) else "head_neutral"
         pose["rootY"] = -10.0 * hop
         pose["wingRRot"] = 0.96 * arc
-        pose["armRRot"] = 1.50 * arc
+        pose["armRRot"] = 1.98 * arc
         pose["headRot"] = -0.10 * arc
     elif row == 7:
         # Active running / working at desk

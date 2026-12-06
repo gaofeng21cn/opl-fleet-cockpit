@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import {
+  BAKED_OWL_PUPPET_V2_HASH,
+  BAKED_XUNXUN_PUPPET_V2_HASH,
   DEFAULT_OWL_PUPPET_ATLAS_URL,
   DEFAULT_OWL_PUPPET_RIG_URL,
   DEFAULT_V2_PET_HASH,
@@ -124,6 +126,16 @@ test("resolvePetPuppetPresentation enables 2D puppet only for bundled Ledger Owl
     assetUrl: "/pets/ledger-owl/spritesheet-v2.webp",
   });
   assert.equal(bundledV2Owl.enabled, true);
+
+  const syncedBakedOwl = resolvePetPuppetPresentation({
+    id: "ledger-owl",
+    displayName: "Ledger Owl",
+    spriteVersionNumber: 2,
+    assetHash: BAKED_OWL_PUPPET_V2_HASH,
+    assetUrl: `/api/v1/pets/${BAKED_OWL_PUPPET_V2_HASH}.webp`,
+  });
+  assert.equal(syncedBakedOwl.enabled, true);
+  assert.equal(syncedBakedOwl.species, "ledger-owl");
 });
 
 test("samplePuppetPatrol plants feet cleanly at station holds and moves smoothly between stations", () => {
@@ -277,6 +289,16 @@ test("bundled Xunxun (循循) 2D cutout puppet atlas, rig, routing, and hopper p
 
   const androidPuppet = resolvePetPuppetPresentation(liveXunxun, { baseUrl: "./" });
   assert.equal(androidPuppet.rigUrl, `.${DEFAULT_XUNXUN_PUPPET_RIG_URL}`);
+
+  const syncedBakedXunxun = resolvePetPuppetPresentation({
+    id: "xunxun",
+    displayName: "循循",
+    spriteVersionNumber: 2,
+    assetHash: BAKED_XUNXUN_PUPPET_V2_HASH,
+    assetUrl: `/api/v1/pets/${BAKED_XUNXUN_PUPPET_V2_HASH}.webp`,
+  });
+  assert.equal(syncedBakedXunxun.enabled, true);
+  assert.equal(syncedBakedXunxun.species, "xunxun");
 
   for (const state of ["idle", "standby", "running", "turbo", "waiting", "review", "failed", "sleep", "jumping"]) {
     const pose = samplePuppetPose("xunxun", 1_900, {
