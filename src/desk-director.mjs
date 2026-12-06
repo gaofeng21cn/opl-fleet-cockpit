@@ -1,4 +1,4 @@
-export const VIEWS = Object.freeze(["vibe", "pulse", "machines", "pet", "chrono"]);
+export const VIEWS = Object.freeze(["vibe", "pulse", "machines", "pet", "chrono", "matrix"]);
 
 export const VIEW_LABELS = Object.freeze({
   vibe: "Vibe",
@@ -6,6 +6,7 @@ export const VIEW_LABELS = Object.freeze({
   machines: "Machines",
   pet: "Pet",
   chrono: "Chrono",
+  matrix: "Matrix",
 });
 
 const VIEW_ALIASES = Object.freeze({
@@ -17,6 +18,8 @@ const VIEW_ALIASES = Object.freeze({
   machines: "machines",
   pet: "pet",
   chrono: "chrono",
+  matrix: "matrix",
+  wall: "matrix",
 });
 
 const TICKER_TIME_FORMATTERS = new Map();

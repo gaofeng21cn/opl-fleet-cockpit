@@ -8,6 +8,8 @@ import {
   findAttentionMachine,
   normalizeRequestedView,
   recommendedKioskBrightness,
+  VIEW_LABELS,
+  VIEWS,
 } from "../src/desk-director.mjs";
 import { nextThemeId, normalizeThemeId, themeCanvasPalette } from "../src/themes.mjs";
 
@@ -18,7 +20,11 @@ nodeTest("normalizes legacy and current display views safely", () => {
   assert.equal(normalizeRequestedView("network"), "pulse");
   assert.equal(normalizeRequestedView("load"), "vibe");
   assert.equal(normalizeRequestedView("chrono"), "chrono");
+  assert.equal(normalizeRequestedView("matrix"), "matrix");
+  assert.equal(normalizeRequestedView("wall"), "matrix");
   assert.equal(normalizeRequestedView("unknown"), "vibe");
+  assert.equal(VIEWS.includes("matrix"), true);
+  assert.equal(VIEW_LABELS.matrix, "Matrix");
 });
 
 nodeTest("auto-director switches between standby chrono, waiting preemption, and showcase cycle", () => {
