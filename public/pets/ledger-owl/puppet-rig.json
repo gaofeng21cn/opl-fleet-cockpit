@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "species": "ledger-owl",
+  "atlasWidth": 1024,
+  "atlasHeight": 512,
+  "logicalWidth": 360,
+  "logicalHeight": 404,
+  "groundY": 382,
+  "centerX": 180,
+  "parts": {
+    "head_neutral": {
+      "x": 8,
+      "y": 8,
+      "w": 236,
+      "h": 220,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "head_blink": {
+      "x": 256,
+      "y": 8,
+      "w": 236,
+      "h": 220,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "head_happy": {
+      "x": 504,
+      "y": 8,
+      "w": 236,
+      "h": 220,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "head_focus": {
+      "x": 752,
+      "y": 8,
+      "w": 236,
+      "h": 220,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "torso": {
+      "x": 8,
+      "y": 248,
+      "w": 228,
+      "h": 210,
+      "pivotX": 0.5,
+      "pivotY": 0.82
+    },
+    "wing_r": {
+      "x": 252,
+      "y": 248,
+      "w": 156,
+      "h": 180,
+      "pivotX": 0.57,
+      "pivotY": 0.38
+    },
+    "wing_l": {
+      "x": 424,
+      "y": 248,
+      "w": 124,
+      "h": 184,
+      "pivotX": 0.28,
+      "pivotY": 0.22
+    },
+    "ledger": {
+      "x": 564,
+      "y": 248,
+      "w": 124,
+      "h": 200,
+      "pivotX": 0.45,
+      "pivotY": 0.55
+    },
+    "foot_r": {
+      "x": 706,
+      "y": 248,
+      "w": 92,
+      "h": 106,
+      "pivotX": 0.54,
+      "pivotY": 0.14
+    },
+    "foot_l": {
+      "x": 816,
+      "y": 248,
+      "w": 92,
+      "h": 106,
+      "pivotX": 0.46,
+      "pivotY": 0.14
+    }
+  },
+  "joints": {
+    "foot_r": {
+      "x": 146,
+      "y": 302,
+      "scale": 0.92
+    },
+    "foot_l": {
+      "x": 214,
+      "y": 302,
+      "scale": 0.92
+    },
+    "torso": {
+      "x": 180,
+      "y": 328,
+      "scale": 0.96
+    },
+    "wing_r": {
+      "x": 114,
+      "y": 212,
+      "scale": 0.86,
+      "restRot": -1.12
+    },
+    "wing_l": {
+      "x": 272,
+      "y": 266,
+      "scale": 0.66,
+      "restRot": 0.22
+    },
+    "ledger": {
+      "x": 252,
+      "y": 276,
+      "scale": 0.64,
+      "restRot": 0.26
+    },
+    "head": {
+      "x": 180,
+      "y": 196,
+      "scale": 0.96
+    }
+  },
+  "glowAnchors": {
+    "core": {
+      "bone": "torso",
+      "dx": 0,
+      "dy": -74,
+      "r": 28
+    },
+    "goggle_r": {
+      "bone": "head",
+      "dx": -33,
+      "dy": -123,
+      "r": 21
+    },
+    "goggle_l": {
+      "bone": "head",
+      "dx": 33,
+      "dy": -123,
+      "r": 21
+    },
+    "ledger": {
+      "bone": "ledger",
+      "dx": 0,
+      "dy": -6,
+      "r": 40
+    }
+  }
+}
