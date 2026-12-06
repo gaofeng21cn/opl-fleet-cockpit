@@ -100,8 +100,11 @@ updates over SSE (`/api/v1/events`) with five desk-display views (theme-assimila
 four cockpit themes, `Pulse` dual-channel oscilloscope, `Machines`, per-host
 species-aware multi-act `Pet` framed by a procedural pixel-art telemetry workbench,
 and standby `Chrono` clock/arena). Every computer preserves its own configured
-pet identity (`v1` 9-row or `v2` 11-row) with upgraded smooth multi-station choreography,
-while only unconfigured headless hosts receive the built-in default companion.
+pet identity (`v1` 9-row or `v2` 11-row) with anti-ghosting frame transitions,
+per-cell baseline stabilization, and smooth multi-station choreography, while
+built-in `Ledger Owl` and `Xunxun` (`循循`) hosts render via lightweight Canvas 2D
+layered cutout puppets (constant character volume, 4 pixel-locked expressions, grounded
+patrol, and reflected telemetry desk glow) with automatic spritesheet fallback.
 Android and iOS can discover either the Gateway (Fleet) or a single LAN Agent
 (Direct). Direct mode needs no Gateway. Prometheus and Home Assistant are
 downstream consumers.

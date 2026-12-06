@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "species": "xunxun",
+  "atlasWidth": 1024,
+  "atlasHeight": 512,
+  "logicalWidth": 360,
+  "logicalHeight": 464,
+  "groundY": 448,
+  "centerX": 180,
+  "parts": {
+    "head_neutral": {
+      "x": 8,
+      "y": 8,
+      "w": 176,
+      "h": 160,
+      "pivotX": 0.5,
+      "pivotY": 0.85
+    },
+    "head_blink": {
+      "x": 200,
+      "y": 8,
+      "w": 176,
+      "h": 160,
+      "pivotX": 0.5,
+      "pivotY": 0.85
+    },
+    "head_happy": {
+      "x": 392,
+      "y": 8,
+      "w": 176,
+      "h": 160,
+      "pivotX": 0.5,
+      "pivotY": 0.85
+    },
+    "head_focus": {
+      "x": 584,
+      "y": 8,
+      "w": 176,
+      "h": 160,
+      "pivotX": 0.5,
+      "pivotY": 0.85
+    },
+    "ear_r": {
+      "x": 780,
+      "y": 8,
+      "w": 80,
+      "h": 158,
+      "pivotX": 0.62,
+      "pivotY": 0.88
+    },
+    "ear_l": {
+      "x": 880,
+      "y": 8,
+      "w": 80,
+      "h": 158,
+      "pivotX": 0.38,
+      "pivotY": 0.88
+    },
+    "torso": {
+      "x": 8,
+      "y": 204,
+      "w": 170,
+      "h": 178,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "arm_r": {
+      "x": 204,
+      "y": 204,
+      "w": 56,
+      "h": 106,
+      "pivotX": 0.64,
+      "pivotY": 0.22
+    },
+    "arm_l": {
+      "x": 284,
+      "y": 204,
+      "w": 56,
+      "h": 106,
+      "pivotX": 0.36,
+      "pivotY": 0.22
+    },
+    "foot_r": {
+      "x": 368,
+      "y": 204,
+      "w": 72,
+      "h": 80,
+      "pivotX": 0.5,
+      "pivotY": 0.22
+    },
+    "foot_l": {
+      "x": 464,
+      "y": 204,
+      "w": 72,
+      "h": 80,
+      "pivotX": 0.5,
+      "pivotY": 0.22
+    }
+  },
+  "joints": {
+    "foot_r": {
+      "x": 148,
+      "y": 388,
+      "scale": 0.96
+    },
+    "foot_l": {
+      "x": 210,
+      "y": 388,
+      "scale": 0.96
+    },
+    "torso": {
+      "x": 180,
+      "y": 394,
+      "scale": 0.96
+    },
+    "arm_r": {
+      "x": 120,
+      "y": 284,
+      "scale": 0.96,
+      "restRot": 0.24
+    },
+    "arm_l": {
+      "x": 240,
+      "y": 284,
+      "scale": 0.96,
+      "restRot": -0.24
+    },
+    "head": {
+      "x": 180,
+      "y": 270,
+      "scale": 0.98
+    },
+    "ear_r": {
+      "dx": -36,
+      "dy": -108,
+      "scale": 0.92,
+      "restRot": -0.07
+    },
+    "ear_l": {
+      "dx": 36,
+      "dy": -108,
+      "scale": 0.92,
+      "restRot": 0.09
+    }
+  },
+  "glowAnchors": {}
+}

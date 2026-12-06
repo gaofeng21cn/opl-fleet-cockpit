@@ -45,6 +45,7 @@ import {
   petSpriteGrid,
   petSpriteKey,
   resolveDisplayPet,
+  resolvePetPuppetPresentation,
   selectDisplayMachine,
   selectedMachineIdForFollowMode,
   shouldReducePetMotion,
@@ -52,12 +53,14 @@ import {
 import {
   buildNaturalPetTimeline,
   computeSafePatrolRadius,
+  computeSpriteCellStabilization,
   effectiveHostSessions,
   effectiveHostTps,
   normalizePetTimelineState,
   resolveEffectivePetAct,
   sampleNaturalPetMotion,
 } from "./pet-motion.mjs";
+import { PetPuppetStage } from "./PetPuppetStage.jsx";
 import { fetchWithTimeout } from "./http.mjs";
 import {
   connectionAfterFailure,
@@ -2338,6 +2341,7 @@ function FleetPetView({ status, machines, fleet, petActs, timeZone, theme = "obs
         <div className={`fleet-pet-grid ${colsClass} count-${featured.length}`}>
           {featured.map((machine) => {
             const { pet, spriteUrl } = resolveDisplayPet(machine);
+            const puppet = resolvePetPuppetPresentation(pet);
             const resolved = petActs?.get(machine.machineId) || resolveEffectivePetAct(machine, null, { localHour });
             const energyPct = resolved.act === "waiting"
               ? 100
@@ -2357,7 +2361,39 @@ function FleetPetView({ status, machines, fleet, petActs, timeZone, theme = "obs
                 onClick={() => onSelectHost?.(machine.machineId)}
                 title={`Inspect ${machine.machineName}${pet?.displayName ? ` (${pet.displayName})` : ""}`}
               >
-                {pet && spriteUrl ? (
+                {pet && puppet.enabled ? (
+                  <PetPuppetStage
+                    key={`puppet:${petSpriteKey(machine, pet)}`}
+                    pet={pet}
+                    rigUrl={puppet.rigUrl}
+                    atlasUrl={puppet.atlasUrl}
+                    effectiveAct={resolved.act}
+                    timelineState={resolved.timelineState}
+                    machineName={machine.machineName}
+                    tps={resolved.tps}
+                    allowPatrol
+                    compactPatrol
+                    reduceMotion={reduceMotion}
+                    paused={paused}
+                    interactive={false}
+                    stateLabel={resolved.label}
+                    renderFallback={() => (spriteUrl ? (
+                      <PetSprite
+                        key={petSpriteKey(machine, pet)}
+                        pet={pet}
+                        effectiveAct={resolved.act}
+                        timelineState={resolved.timelineState}
+                        machineName={machine.machineName}
+                        spriteUrl={spriteUrl}
+                        tps={resolved.tps}
+                        allowPatrol
+                        compactPatrol
+                        paused={paused}
+                        interactive={false}
+                      />
+                    ) : null)}
+                  />
+                ) : pet && spriteUrl ? (
                   <PetSprite
                     key={petSpriteKey(machine, pet)}
                     pet={pet}
@@ -2457,6 +2493,7 @@ function HostPetView({
 
   if (!selected) return <section className="pet-view"><EmptyState /></section>;
   const { pet, spriteUrl } = resolveDisplayPet(selected);
+  const puppet = resolvePetPuppetPresentation(pet);
   const petState = pet?.state || "idle";
   const effectiveAct = resolvedAct?.act || petState;
   const load = machineLoadPresentation({ ...selected, oneMinute: { ...selected.oneMinute, tps: hostTps } });
@@ -2498,20 +2535,50 @@ function HostPetView({
           paused={paused}
         />
 
-        {pet && spriteUrl ? (
+        {pet && (puppet.enabled || spriteUrl) ? (
           <>
             <PetStatusBubble bubble={bubble} />
-            <PetSprite
-              key={petSpriteKey(selected, pet)}
-              pet={pet}
-              effectiveAct={effectiveAct}
-              timelineState={resolvedAct?.timelineState}
-              machineName={selected.machineName}
-              spriteUrl={spriteUrl}
-              tps={hostTps}
-              allowPatrol
-              paused={paused}
-            />
+            {puppet.enabled ? (
+              <PetPuppetStage
+                key={`puppet:${petSpriteKey(selected, pet)}`}
+                pet={pet}
+                rigUrl={puppet.rigUrl}
+                atlasUrl={puppet.atlasUrl}
+                effectiveAct={effectiveAct}
+                timelineState={resolvedAct?.timelineState}
+                machineName={selected.machineName}
+                tps={hostTps}
+                allowPatrol
+                reduceMotion={reduceMotion}
+                paused={paused}
+                stateLabel={resolvedAct?.label || PET_STATE_LABELS[effectiveAct] || effectiveAct.toUpperCase()}
+                renderFallback={() => (spriteUrl ? (
+                  <PetSprite
+                    key={petSpriteKey(selected, pet)}
+                    pet={pet}
+                    effectiveAct={effectiveAct}
+                    timelineState={resolvedAct?.timelineState}
+                    machineName={selected.machineName}
+                    spriteUrl={spriteUrl}
+                    tps={hostTps}
+                    allowPatrol
+                    paused={paused}
+                  />
+                ) : null)}
+              />
+            ) : (
+              <PetSprite
+                key={petSpriteKey(selected, pet)}
+                pet={pet}
+                effectiveAct={effectiveAct}
+                timelineState={resolvedAct?.timelineState}
+                machineName={selected.machineName}
+                spriteUrl={spriteUrl}
+                tps={hostTps}
+                allowPatrol
+                paused={paused}
+              />
+            )}
             <div className="pet-identity">
               <strong>{pet.displayName}</strong>
               <span>{resolvedAct?.label || PET_STATE_LABELS[effectiveAct] || effectiveAct.toUpperCase()}</span>
@@ -3122,6 +3189,90 @@ function PetMachineControl({ machines, selected, followMode, onFollowMode, onSel
   );
 }
 
+const SPRITE_STABILIZER_CACHE = new Map();
+
+function loadSpriteCellStabilizer(spriteUrl, rows) {
+  if (!spriteUrl || typeof document === "undefined") return Promise.resolve(null);
+  const key = `${spriteUrl}|${rows}`;
+  const cached = SPRITE_STABILIZER_CACHE.get(key);
+  if (cached) return cached;
+
+  const promise = new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = "async";
+    if (/^https?:\/\//i.test(spriteUrl)) {
+      img.crossOrigin = "anonymous";
+    }
+    img.onload = () => {
+      try {
+        const cols = 8;
+        const cw = 24;
+        const ch = 26;
+        const canvas = document.createElement("canvas");
+        canvas.width = cols * cw;
+        canvas.height = rows * ch;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const cells = [];
+        for (let r = 0; r < rows; r += 1) {
+          for (let c = 0; c < cols; c += 1) {
+            let bottomY = -1;
+            let sumX = 0;
+            let countLower = 0;
+            let coreWidthSum = 0;
+            let coreRows = 0;
+            const x0 = c * cw;
+            const y0 = r * ch;
+            const lowerStart = Math.floor(ch * 0.45);
+            const torsoY0 = Math.floor(ch * 0.52);
+            const torsoY1 = Math.floor(ch * 0.78);
+            for (let ly = 0; ly < ch; ly += 1) {
+              let rowMinX = cw;
+              let rowMaxX = -1;
+              for (let lx = 0; lx < cw; lx += 1) {
+                const a = data[((y0 + ly) * canvas.width + (x0 + lx)) * 4 + 3];
+                if (a > 36) {
+                  if (ly > bottomY) bottomY = ly;
+                  if (ly >= lowerStart) {
+                    sumX += lx;
+                    countLower += 1;
+                  }
+                  if (lx < rowMinX) rowMinX = lx;
+                  if (lx > rowMaxX) rowMaxX = lx;
+                }
+              }
+              if (ly >= torsoY0 && ly <= torsoY1 && rowMaxX >= rowMinX) {
+                coreWidthSum += (rowMaxX - rowMinX + 1);
+                coreRows += 1;
+              }
+            }
+            const valid = bottomY >= 0 && countLower > 8 && coreRows > 0;
+            cells.push({
+              bottomY,
+              centerX: countLower > 0 ? sumX / countLower : cw * 0.5,
+              coreWidth: coreRows > 0 ? coreWidthSum / coreRows : 0,
+              valid,
+            });
+          }
+        }
+        resolve(computeSpriteCellStabilization(cells, { cols, cellWidth: cw, cellHeight: ch }));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = spriteUrl;
+  });
+
+  SPRITE_STABILIZER_CACHE.set(key, promise);
+  return promise;
+}
+
 function PetSprite({
   pet,
   effectiveAct = null,
@@ -3143,6 +3294,8 @@ function PetSprite({
   const tpsRef = useRef(tps);
   const petRef = useRef(pet);
   const maxPatrolRef = useRef(compactPatrol ? 8 : 34);
+  const spriteBoxRef = useRef({ width: 192, height: 208 });
+  const stabilizerRef = useRef(null);
   const startedAtRef = useRef(null);
   const prevMotionFamilyRef = useRef(null);
   const jumpTimerRef = useRef(null);
@@ -3155,6 +3308,7 @@ function PetSprite({
   const petState = pet.state || "idle";
   const petVersion = pet.spriteVersionNumber;
   const petHash = pet.assetHash;
+  const spriteRows = Number(petVersion) === 2 ? 11 : 9;
   const resolvedState = transientState || normalizePetTimelineState(timelineState || effectiveAct || petState);
   const animCompatState = resolvedState === "turbo"
     ? "running"
@@ -3169,25 +3323,42 @@ function PetSprite({
     if (jumpTimerRef.current) clearTimeout(jumpTimerRef.current);
   }, []);
 
+  // Measure per-cell foot baseline & torso width once per custom spritesheet (fail-open)
+  useEffect(() => {
+    let cancelled = false;
+    stabilizerRef.current = null;
+    loadSpriteCellStabilizer(spriteUrl, spriteRows).then((table) => {
+      if (!cancelled) stabilizerRef.current = table;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [spriteRows, spriteUrl]);
+
   // Measure real stage & sprite CSS widths so wide patrol never clips on 640x360 Kiosk or wide Desktop
   useEffect(() => {
-    if (!allowPatrol) return undefined;
-    if (compactPatrol) {
-      maxPatrolRef.current = 7.5;
-      return undefined;
-    }
     const rootEl = rootRef.current;
     const stageEl = rootEl?.parentElement;
-    if (!rootEl || !stageEl) return undefined;
+    if (!rootEl) return undefined;
     const measure = () => {
-      const stageW = stageEl.getBoundingClientRect().width;
-      const spriteW = rootEl.getBoundingClientRect().width;
-      maxPatrolRef.current = computeSafePatrolRadius(stageW, spriteW);
+      const spriteRect = rootEl.getBoundingClientRect();
+      if (spriteRect.width > 8 && spriteRect.height > 8) {
+        spriteBoxRef.current = { width: spriteRect.width, height: spriteRect.height };
+      }
+      if (!allowPatrol) return;
+      if (compactPatrol) {
+        maxPatrolRef.current = 7.5;
+        return;
+      }
+      if (stageEl) {
+        const stageW = stageEl.getBoundingClientRect().width;
+        maxPatrolRef.current = computeSafePatrolRadius(stageW, spriteRect.width);
+      }
     };
     measure();
     if (typeof ResizeObserver !== "function") return undefined;
     const observer = new ResizeObserver(measure);
-    observer.observe(stageEl);
+    if (stageEl) observer.observe(stageEl);
     observer.observe(rootEl);
     return () => observer.disconnect();
   }, [allowPatrol, compactPatrol]);
@@ -3257,13 +3428,20 @@ function PetSprite({
         }
       }
 
-      const targetX = motion.translateX;
-      const targetY = compactPatrol ? Math.max(-7.5, Math.min(2, motion.translateY * 0.55)) : motion.translateY;
-      const targetRot = motion.rotateDeg;
-      const targetSx = motion.scaleX;
-      const targetSy = motion.scaleY;
-      const targetShadow = motion.shadowScale;
+      const stabTable = stabilizerRef.current;
+      const stabIdx = motion.currentFrame.rowIndex * 8 + motion.currentFrame.columnIndex;
+      const stab = stabTable && stabTable[stabIdx] ? stabTable[stabIdx] : null;
       const dirSign = motion.flipX ? -1 : 1;
+      const stabDx = stab ? dirSign * (stab.dxPct / 100) * spriteBoxRef.current.width : 0;
+      const stabDy = stab ? (stab.dyPct / 100) * spriteBoxRef.current.height : 0;
+      const stabScale = stab ? stab.scale : 1;
+
+      const targetX = motion.translateX + stabDx;
+      const targetY = (compactPatrol ? Math.max(-7.5, Math.min(2, motion.translateY * 0.55)) : motion.translateY) + stabDy;
+      const targetRot = motion.rotateDeg;
+      const targetSx = motion.scaleX * stabScale;
+      const targetSy = motion.scaleY * stabScale;
+      const targetShadow = motion.shadowScale;
 
       // Continuous exponential pose smoothing eliminates single-frame snaps across state switches
       if (!poseRef.current || reduceMotion) {

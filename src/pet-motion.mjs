@@ -1,6 +1,8 @@
 import { petAnimationForState } from "./pet-display.mjs";
 
-const CROSSFADE_WINDOW_MS = 64;
+// Short same-row stationary micro-morph only; cross-row and stride/jump transitions cut crisply
+// so differing limb silhouettes never produce double-exposure jelly ghosting.
+const CROSSFADE_WINDOW_MS = 26;
 export const TURBO_ENTER_TPS = 5_000;
 export const TURBO_EXIT_TPS = 3_200;
 export const WORK_ENTER_TPS = 8;
@@ -12,7 +14,7 @@ const TIMELINE_CACHE = new Map();
 
 export function inferPetArchetype(pet) {
   const probe = `${pet?.id || ""} ${pet?.displayName || ""}`.toLowerCase();
-  if (/rabbit|bunny|hare|lapin|usagi|兔/.test(probe)) return "hopper";
+  if (/rabbit|bunny|hare|lapin|usagi|xunxun|兔|循循/.test(probe)) return "hopper";
   if (/owl|bird|hawk|crow|raven|鸮|鹰|鸟/.test(probe)) return "avian";
   if (/cat|kitty|neko|fox|dog|pup|shiba|pig|boar|猫|狐|狗|犬|猪/.test(probe)) return "agile";
   return "companion";
@@ -616,11 +618,13 @@ export function sampleNaturalPetMotion(
   const timeInFrame = Math.max(0, cyclePos - offsets[index]);
   const frameProgress = Math.min(1, timeInFrame / Math.max(1, currentFrame.frameDurationMs));
   const sameFacing = Boolean(previousFrame.flipX) === Boolean(currentFrame.flipX);
-  const morphSpan = Math.min(CROSSFADE_WINDOW_MS, currentFrame.frameDurationMs * 0.46);
-  const rawAlpha = !isFirstFrameOfFirstCycle && sameFacing && morphSpan > 0
+  const sameRow = previousFrame.rowIndex === currentFrame.rowIndex;
+  const crispActionRow = currentFrame.rowIndex === 1 || currentFrame.rowIndex === 4;
+  const morphSpan = Math.min(CROSSFADE_WINDOW_MS, currentFrame.frameDurationMs * 0.35);
+  const rawAlpha = !isFirstFrameOfFirstCycle && sameFacing && sameRow && !crispActionRow && morphSpan > 0
     ? Math.min(1, timeInFrame / morphSpan)
     : 1;
-  // Smoothstep easing on frame crossfade
+  // Smoothstep easing on stationary same-row micro-fade
   const crossfadeAlpha = rawAlpha * rawAlpha * (3 - 2 * rawAlpha);
 
   // Segment-wide ease-in-out patrol interpolation (zero start/stop velocity jerk)
@@ -767,4 +771,41 @@ export function sampleNaturalPetMotion(
     ghostOffsetX,
     ghostAlpha,
   };
+}
+
+/**
+ * Pure per-cell baseline & torso-volume stabilizer for custom v1/v2 spritesheets (e.g. Rabbit, Fox).
+ * Takes measured per-cell metrics `{ bottomY, centerX, coreWidth, valid }` relative to cell dimensions
+ * and returns gently clamped `{ dxPct, dyPct, scale }` offsets anchored on Row 0 Col 0 so cross-row
+ * proportion & foot-height drift never creates subtle "breathing shrink/expand" jitter.
+ */
+export function computeSpriteCellStabilization(cells, { cols = 8, cellWidth = 24, cellHeight = 26 } = {}) {
+  if (!Array.isArray(cells) || cells.length === 0) return [];
+  const ref = cells[0];
+  if (!ref || !ref.valid || ref.coreWidth <= 0) {
+    return cells.map(() => ({ dxPct: 0, dyPct: 0, scale: 1 }));
+  }
+  const safeW = Math.max(1, Number(cellWidth) || 24);
+  const safeH = Math.max(1, Number(cellHeight) || 26);
+
+  return cells.map((cell, idx) => {
+    if (!cell || !cell.valid || cell.coreWidth <= 0) {
+      return { dxPct: 0, dyPct: 0, scale: 1 };
+    }
+    const row = Math.floor(idx / cols);
+    // Preserve intentional airborne arc on Row 4 (jumping) and intentional slump on Row 5 (failed)
+    const lockFootY = row !== 4 && row !== 5;
+    const rawDyPct = lockFootY ? ((ref.bottomY - cell.bottomY) / safeH) * 100 : 0;
+    const rawDxPct = ((ref.centerX - cell.centerX) / safeW) * 100;
+    const widthRatio = ref.coreWidth / cell.coreWidth;
+    const rawScale = (row !== 5 && widthRatio >= 0.84 && widthRatio <= 1.2)
+      ? 1 + (widthRatio - 1) * 0.72
+      : 1;
+
+    return {
+      dxPct: Math.max(-3.5, Math.min(3.5, rawDxPct)),
+      dyPct: Math.max(-4.5, Math.min(4.5, rawDyPct)),
+      scale: Math.max(0.94, Math.min(1.06, rawScale)),
+    };
+  });
 }

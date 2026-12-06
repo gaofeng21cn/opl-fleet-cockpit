@@ -6,6 +6,12 @@ const LEGACY_PET_URL = "/pets/ledger-owl/spritesheet.webp";
 export const DEFAULT_V2_PET_ID = "ledger-owl";
 export const DEFAULT_V2_PET_HASH = "e90f5ed1271bc6de6614b2998dea788fb6a0fb3ca9886ae471149c5e56dab95a";
 export const DEFAULT_V2_PET_URL = "/pets/ledger-owl/spritesheet-v2.webp";
+export const DEFAULT_OWL_PUPPET_RIG_URL = "/pets/ledger-owl/puppet-rig.json";
+export const DEFAULT_OWL_PUPPET_ATLAS_URL = "/pets/ledger-owl/puppet-atlas.webp";
+export const XUNXUN_PET_ID = "xunxun";
+export const XUNXUN_PET_HASH = "186ec54a0c48e7c2a3f26e69fee8af09ed3f9dbef662b62f749692ee2768635a";
+export const DEFAULT_XUNXUN_PUPPET_RIG_URL = "/pets/xunxun/puppet-rig.json";
+export const DEFAULT_XUNXUN_PUPPET_ATLAS_URL = "/pets/xunxun/puppet-atlas.webp";
 const CONTENT_ADDRESSED_URL = /^\/api\/v1\/pets\/[a-f0-9]{64}(?:\.webp)?$/;
 const BUNDLED_PET_URLS = new Set([LEGACY_PET_URL, DEFAULT_V2_PET_URL]);
 const CODEX_IDLE_DURATION_SCALE = 6;
@@ -85,6 +91,59 @@ function isLegacyBundledOwl(pet) {
     && Number(pet.spriteVersionNumber || 1) === 1
     && (!pet.assetHash || pet.assetHash === LEGACY_PET_HASH),
   );
+}
+
+function isBundledLedgerOwl(pet) {
+  if (!pet || String(pet.id || "").toLowerCase() !== DEFAULT_V2_PET_ID) return false;
+  const hash = pet.assetHash || null;
+  if (!hash || hash === DEFAULT_V2_PET_HASH || hash === LEGACY_PET_HASH) {
+    return true;
+  }
+  const url = String(pet.assetUrl || "");
+  return BUNDLED_PET_URLS.has(url) || url.endsWith(DEFAULT_V2_PET_URL) || url.endsWith(LEGACY_PET_URL);
+}
+
+function isBundledXunxun(pet) {
+  if (!pet) return false;
+  const id = String(pet.id || "").trim().toLowerCase();
+  const displayName = String(pet.displayName || "").trim();
+  const hash = String(pet.assetHash || "").trim().toLowerCase();
+  if (hash === XUNXUN_PET_HASH) return true;
+  if (id === XUNXUN_PET_ID || displayName === "循循") {
+    return !hash || hash === XUNXUN_PET_HASH;
+  }
+  return false;
+}
+
+/**
+ * Resolves whether a host's pet should render on the zero-WebGL 2D Layered Cutout Puppet
+ * stage (bundled for Ledger Owl and Xunxun 循循) while preserving all other custom per-computer
+ * spritesheets on <PetSprite>.
+ */
+export function resolvePetPuppetPresentation(pet, { baseUrl } = {}) {
+  const resolvedBase = typeof baseUrl === "string"
+    ? baseUrl.replace(/\/$/, "")
+    : (typeof import.meta !== "undefined" && import.meta.env?.BASE_URL
+      ? String(import.meta.env.BASE_URL).replace(/\/$/, "")
+      : "");
+
+  if (isBundledXunxun(pet)) {
+    return {
+      enabled: true,
+      species: XUNXUN_PET_ID,
+      rigUrl: `${resolvedBase}${DEFAULT_XUNXUN_PUPPET_RIG_URL}`,
+      atlasUrl: `${resolvedBase}${DEFAULT_XUNXUN_PUPPET_ATLAS_URL}`,
+    };
+  }
+  if (isBundledLedgerOwl(pet)) {
+    return {
+      enabled: true,
+      species: DEFAULT_V2_PET_ID,
+      rigUrl: `${resolvedBase}${DEFAULT_OWL_PUPPET_RIG_URL}`,
+      atlasUrl: `${resolvedBase}${DEFAULT_OWL_PUPPET_ATLAS_URL}`,
+    };
+  }
+  return { enabled: false, species: null, rigUrl: null, atlasUrl: null };
 }
 
 function deriveFallbackPetState(machine) {
