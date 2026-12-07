@@ -460,13 +460,14 @@ export function buildDashboard({
     tpsHistory: Array.isArray(fleetHistory) ? fleetHistory : [],
   };
 
+  const { tpsHistory: _codexTpsHistory, ...codexSummary } = aggregate;
   return {
     generatedAt: now.toISOString(),
     demo,
     overallStatus: networkStatus === "error" || codexStatus === "error" ? "error" : networkStatus === "stale" || codexStatus === "stale" ? "stale" : "live",
     network: { ...renderedNetwork, history },
     fleet: aggregate,
-    codex: { ...aggregate },
+    codex: codexSummary,
     daily: daily || null,
     machines: renderedMachines,
   };

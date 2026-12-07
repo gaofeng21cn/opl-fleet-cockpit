@@ -223,6 +223,35 @@ test("integrates daily burn, peak TPS, streak, and date rollover without double-
   }
 });
 
+test("skips idle daily sample persistence when telemetry counters are unchanged at production interval", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ambient-ops-store-"));
+  try {
+    const store = new StatusStore(dataDir, { persistIntervalMs: 15_000, networkPersistIntervalMs: 15_000 });
+    await store.load();
+    await store.recordDailySample({
+      at: "2026-07-25T10:00:00.000Z",
+      oneMinuteTps: 10,
+      activeSessions: 1,
+    }, { timeZone: "Asia/Shanghai" });
+    await store.flush();
+    const seqAfterWork = store.persistSequence;
+    assert.equal(seqAfterWork, 1);
+
+    await store.recordDailySample({
+      at: "2026-07-25T10:00:10.000Z",
+      oneMinuteTps: 0,
+      oneMinuteCachedInputTokens: 0,
+      oneMinuteReasoningOutputTokens: 0,
+      oneMinuteRequests: 0,
+      activeSessions: 0,
+    }, { timeZone: "Asia/Shanghai" });
+    assert.equal(store.dirty, false);
+    assert.equal(store.persistSequence, seqAfterWork);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 function machine(machineId, receivedAt, tps = 0) {
   return {
     machineId,

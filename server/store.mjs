@@ -26,7 +26,11 @@ export class StatusStore {
     this.revision = 0;
     this.persistIntervalMs = Math.max(0, Number(persistIntervalMs) || 0);
     this.networkPersistIntervalMs = Math.max(1, Number(networkPersistIntervalMs) || 5000);
+    this.idlePersistIntervalMs = this.persistIntervalMs >= 5000
+      ? Math.max(this.persistIntervalMs, 120_000)
+      : (this.persistIntervalMs || this.networkPersistIntervalMs);
     this.persistTimer = null;
+    this.persistScheduledDelayMs = 0;
     this.dirty = false;
   }
 
@@ -100,6 +104,7 @@ export class StatusStore {
   }
 
   setNetwork(network, { recordHistory = true } = {}) {
+    const materiallyChanged = hasNetworkChangedMaterially(this.network, network);
     this.network = network;
     if (recordHistory && Number.isFinite(network.downloadMbps) && Number.isFinite(network.uploadMbps)) {
       this.networkHistory.push({
@@ -111,7 +116,10 @@ export class StatusStore {
     }
     this.bumpRevision();
     this.dirty = true;
-    this.schedulePersist(this.persistIntervalMs || this.networkPersistIntervalMs);
+    const delayMs = this.persistIntervalMs >= 5000 && !materiallyChanged
+      ? this.idlePersistIntervalMs
+      : (this.persistIntervalMs || this.networkPersistIntervalMs);
+    this.schedulePersist(delayMs);
     return this.persistChain;
   }
 
@@ -126,6 +134,7 @@ export class StatusStore {
     if (this.persistTimer) {
       clearTimeout(this.persistTimer);
       this.persistTimer = null;
+      this.persistScheduledDelayMs = 0;
     }
     this.dirty = false;
     const body = JSON.stringify({
@@ -156,15 +165,22 @@ export class StatusStore {
   }
 
   schedulePersist(delayMs = this.networkPersistIntervalMs) {
-    if (this.persistTimer) return;
+    const effectiveDelay = Math.max(1, Number(delayMs) || this.networkPersistIntervalMs);
+    if (this.persistTimer) {
+      if (effectiveDelay >= this.persistScheduledDelayMs) return;
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    this.persistScheduledDelayMs = effectiveDelay;
     this.persistTimer = setTimeout(() => {
       this.persistTimer = null;
+      this.persistScheduledDelayMs = 0;
       if (!this.dirty) return;
       this.persist().catch((error) => {
         this.dirty = true;
         console.error("Failed to persist gateway state:", error?.message || error);
       });
-    }, Math.max(1, Number(delayMs) || this.networkPersistIntervalMs));
+    }, effectiveDelay);
     this.persistTimer.unref?.();
   }
 
@@ -198,8 +214,14 @@ export class StatusStore {
   }
 
   recordFleetHistory(sample) {
+    const prevIdleZero = this.fleetHistory.length > 0 && (Number(this.fleetHistory.at(-1)?.tps) || 0) === 0;
     this.fleetHistory = appendHistorySample(this.fleetHistory, sample, { sampleIntervalMs: 10_000 });
     this.bumpRevision();
+    if (this.persistIntervalMs >= 5000 && prevIdleZero && (Number(sample?.tps) || 0) === 0) {
+      this.dirty = true;
+      this.schedulePersist(this.idlePersistIntervalMs);
+      return this.persistChain;
+    }
     return this.requestPersist();
   }
 
@@ -209,8 +231,10 @@ export class StatusStore {
     if (!Number.isFinite(atMs)) return this.persistChain;
     const atIso = atDate.toISOString();
     const dateKey = localDateKey(atDate, timeZone);
+    let dailyStateChanged = false;
     if (this.dailyTelemetry.date !== dateKey) {
       this.dailyTelemetry = createEmptyDailyTelemetry(dateKey);
+      dailyStateChanged = true;
     }
     const lastSampleMs = this.dailyTelemetry.lastSampleAt
       ? Date.parse(this.dailyTelemetry.lastSampleAt)
@@ -228,7 +252,7 @@ export class StatusStore {
     const requests = Math.max(0, Number(sample?.oneMinuteRequests) || 0);
     const activeSessions = Math.max(0, Number(sample?.activeSessions) || 0);
 
-    if (dtSec > 0) {
+    if (dtSec > 0 && (tps > 0 || cachedInput > 0 || reasoningOutput > 0 || requests > 0)) {
       const hour = localHourIndex(atDate, timeZone);
       const bucketTokens = tps * dtSec;
       this.dailyTelemetry.hourlyTokens[hour] = (this.dailyTelemetry.hourlyTokens[hour] || 0) + bucketTokens;
@@ -236,10 +260,12 @@ export class StatusStore {
       this.dailyTelemetry.cachedTokens += (cachedInput / 60) * dtSec;
       this.dailyTelemetry.reasoningTokens += (reasoningOutput / 60) * dtSec;
       this.dailyTelemetry.totalRequests += (requests / 60) * dtSec;
+      dailyStateChanged = true;
     }
     if (tps > this.dailyTelemetry.peakOneMinuteTps) {
       this.dailyTelemetry.peakOneMinuteTps = tps;
       this.dailyTelemetry.peakAt = atIso;
+      dailyStateChanged = true;
     }
 
     const working = tps > 0.005 || activeSessions > 0;
@@ -258,12 +284,17 @@ export class StatusStore {
         this.dailyTelemetry.currentStreakSeconds,
       );
       this.dailyTelemetry.lastActiveAt = atIso;
-    } else if (Number.isFinite(lastActiveMs) && (atMs - lastActiveMs) / 1000 > STREAK_IDLE_GAP_SECONDS) {
+      dailyStateChanged = true;
+    } else if (Number.isFinite(lastActiveMs) && (atMs - lastActiveMs) / 1000 > STREAK_IDLE_GAP_SECONDS && this.dailyTelemetry.currentStreakSeconds !== 0) {
       this.dailyTelemetry.currentStreakSeconds = 0;
+      dailyStateChanged = true;
     }
 
     this.dailyTelemetry.lastSampleAt = atIso;
     this.bumpRevision();
+    if (this.persistIntervalMs >= 5000 && !dailyStateChanged) {
+      return this.persistChain;
+    }
     return this.requestPersist();
   }
 
@@ -387,6 +418,19 @@ function localDateKey(date, timeZone = "UTC") {
   } catch {
     return safeDate.toISOString().slice(0, 10);
   }
+}
+
+function hasNetworkChangedMaterially(previous, next) {
+  if (!previous || !next) return true;
+  if (previous.status !== next.status || previous.source !== next.source || previous.error !== next.error) {
+    return true;
+  }
+  if ((previous.clients ?? null) !== (next.clients ?? null) || (previous.latencyMs ?? null) !== (next.latencyMs ?? null)) {
+    return true;
+  }
+  const downDelta = Math.abs((Number(previous.downloadMbps) || 0) - (Number(next.downloadMbps) || 0));
+  const upDelta = Math.abs((Number(previous.uploadMbps) || 0) - (Number(next.uploadMbps) || 0));
+  return downDelta >= 0.05 || upDelta >= 0.05;
 }
 
 function appendNetworkHistorySample(history, sample) {

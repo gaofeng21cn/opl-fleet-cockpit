@@ -43,6 +43,11 @@ import {
   PUBLIC_STATUS_PATH,
 } from "./public-status.mjs";
 import { MatrixLiveStore } from "./matrix-live-store.mjs";
+import {
+  computeSourcePollDelayMs,
+  shouldSendSseHeartbeat,
+  writeSseClients,
+} from "./sse-helpers.mjs";
 import packageMetadata from "../package.json" with { type: "json" };
 
 const EVENTS_PATH = "/api/v1/events";
@@ -85,7 +90,7 @@ const config = {
   networkLatencyHost: process.env.NETWORK_LATENCY_HOST || "",
   networkLatencyPort: numberEnv("NETWORK_LATENCY_PORT", 443),
   networkLatencyTimeoutMs: numberEnv("NETWORK_LATENCY_TIMEOUT_MS", 1500),
-  networkAuxiliaryPollMs: numberEnv("NETWORK_AUXILIARY_POLL_MS", 5000),
+  networkAuxiliaryPollMs: numberEnv("NETWORK_AUXILIARY_POLL_MS", 30_000),
   liveAfterSeconds: numberEnv("LIVE_AFTER_SECONDS", 30),
   staleAfterSeconds: numberEnv("STALE_AFTER_SECONDS", 300),
   haEnabled: booleanEnv("HA_ENABLED", false),
@@ -155,6 +160,7 @@ const pollUnifiSnmp = snmpEnabled ? createUnifiSnmpPoller({
   latencyPort: config.networkLatencyPort,
   latencyTimeoutMs: config.networkLatencyTimeoutMs,
   auxiliaryPollMs: config.networkAuxiliaryPollMs,
+  isIdle: () => sseClients.size === 0,
 }) : null;
 const haBridge = new HomeAssistantBridge({
   enabled: config.haEnabled,
@@ -233,6 +239,7 @@ let sseBroadcastTimer = null;
 let lastSseBroadcastAt = 0;
 let sseMatrixTimer = null;
 let lastMatrixSseAt = 0;
+let lastSseActivityAt = 0;
 
 function matrixLiveSnapshot() {
   return matrixLiveStore.snapshot(Date.now(), {
@@ -250,19 +257,11 @@ function flushMatrixSseBroadcast() {
     sseMatrixTimer = null;
   }
   if (shuttingDown || sseClients.size === 0) return;
-  lastMatrixSseAt = Date.now();
+  const now = Date.now();
+  lastMatrixSseAt = now;
   const payload = `event: matrix\ndata: ${matrixLiveJson()}\n\n`;
-  for (const client of [...sseClients]) {
-    if (client.writableEnded || client.destroyed) {
-      sseClients.delete(client);
-      continue;
-    }
-    try {
-      client.write(payload);
-    } catch {
-      sseClients.delete(client);
-      client.destroy();
-    }
+  if (writeSseClients(sseClients, payload) > 0) {
+    lastSseActivityAt = now;
   }
 }
 
@@ -283,19 +282,11 @@ function flushSseBroadcast() {
     sseBroadcastTimer = null;
   }
   if (shuttingDown || sseClients.size === 0) return;
-  lastSseBroadcastAt = Date.now();
+  const now = Date.now();
+  lastSseBroadcastAt = now;
   const payload = `event: status\ndata: ${publicStatusJson()}\n\n`;
-  for (const client of [...sseClients]) {
-    if (client.writableEnded || client.destroyed) {
-      sseClients.delete(client);
-      continue;
-    }
-    try {
-      client.write(payload);
-    } catch {
-      sseClients.delete(client);
-      client.destroy();
-    }
+  if (writeSseClients(sseClients, payload) > 0) {
+    lastSseActivityAt = now;
   }
 }
 
@@ -312,17 +303,10 @@ function scheduleSseBroadcast() {
 
 const sseHeartbeatTimer = setInterval(() => {
   if (shuttingDown || sseClients.size === 0) return;
-  for (const client of [...sseClients]) {
-    if (client.writableEnded || client.destroyed) {
-      sseClients.delete(client);
-      continue;
-    }
-    try {
-      client.write("event: ping\ndata: {}\n\n");
-    } catch {
-      sseClients.delete(client);
-      client.destroy();
-    }
+  const now = Date.now();
+  if (!shouldSendSseHeartbeat(now, lastSseActivityAt, SSE_HEARTBEAT_MS)) return;
+  if (writeSseClients(sseClients, "event: ping\ndata: {}\n\n") > 0) {
+    lastSseActivityAt = now;
   }
 }, SSE_HEARTBEAT_MS);
 sseHeartbeatTimer.unref();
@@ -380,13 +364,16 @@ const sourceIntervalMs = pollUnifiSnmp
   : Math.max(1000, config.unifiPollMs);
 
 function nextSourcePollDelayMs() {
-  if (consecutiveSourceErrors <= 0) return sourceIntervalMs;
-  return Math.min(15_000, Math.max(1000, sourceIntervalMs) * (2 ** Math.min(consecutiveSourceErrors - 1, 4)));
+  return computeSourcePollDelayMs({
+    baseIntervalMs: sourceIntervalMs,
+    clientCount: sseClients.size,
+    consecutiveErrors,
+  });
 }
 
-function scheduleSourcePoll() {
-  if (shuttingDown) return;
-  sourceTimer = setTimeout(runSourcePoll, nextSourcePollDelayMs());
+function scheduleSourcePoll(delayMs = nextSourcePollDelayMs()) {
+  if (shuttingDown || sourceTimer) return;
+  sourceTimer = setTimeout(runSourcePoll, Math.max(0, delayMs));
   sourceTimer.unref();
 }
 
@@ -411,7 +398,7 @@ const machinePruneTimer = setInterval(schedulePruneStaleMachines, Math.min(30_00
 machinePruneTimer.unref();
 
 const matrixPruneTimer = setInterval(() => {
-  if (matrixLiveStore.prune()) scheduleMatrixSseBroadcast();
+  if (matrixLiveStore.size > 0 && matrixLiveStore.prune()) scheduleMatrixSseBroadcast();
 }, 3000);
 matrixPruneTimer.unref();
 
@@ -469,10 +456,12 @@ const server = createServer(async (request, response) => {
       return await json(response, 200, dashboard());
     }
     if (request.method === "GET" && url.pathname === PUBLIC_STATUS_PATH) {
-      const status = publicStatusSnapshot();
-      return await json(response, 200, url.searchParams.get("view") === "summary"
-        ? buildStatusSummary(status)
-        : status);
+      if (url.searchParams.get("view") === "summary") {
+        return await json(response, 200, buildStatusSummary(publicStatusSnapshot()));
+      }
+      return await sendBody(response, 200, publicStatusJson(), {
+        headers: responseHeaders("application/json; charset=utf-8"),
+      });
     }
     if (request.method === "GET" && url.pathname === MATRIX_LIVE_PATH) {
       return await json(response, 200, matrixLiveSnapshot());
@@ -501,6 +490,12 @@ const server = createServer(async (request, response) => {
       response.on("error", cleanup);
       response.write(`event: status\ndata: ${publicStatusJson()}\n\n`);
       response.write(`event: matrix\ndata: ${matrixLiveJson()}\n\n`);
+      lastSseActivityAt = Date.now();
+      if (sseClients.size === 1 && !polling && sourceTimer) {
+        clearTimeout(sourceTimer);
+        sourceTimer = null;
+        scheduleSourcePoll(0);
+      }
       return;
     }
     if (["GET", "HEAD"].includes(request.method) && url.pathname === UI_REVISION_PATH) {
