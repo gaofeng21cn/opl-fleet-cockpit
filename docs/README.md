@@ -20,6 +20,7 @@
 | [路由器采集](unifi.md) | SNMPv3 兼容性、配置及 UniFi API | `server/unifi-snmp.mjs`、`server/unifi.mjs` |
 | [Home Assistant](home-assistant.md) | 可选下游状态同步 | `server/home-assistant.mjs` |
 | [独立实现决策](prior-art.md) | 保留选择专用服务的设计理由 | 当前服务边界和依赖 |
+| [宠物偶动画工作流](pet-puppet-workflow.md) | 持续优化宠物形象、动作表现与离线烘焙同步 | `public/pets/`、`src/PetPuppetStage.jsx`、`src/pet-puppet-math.mjs`、`scripts/*puppet*.py` |
 
 根 README 只负责产品定位与入口，`AGENTS.md` 负责贡献者约束；双语文件是同一主题的语言投影，
 修改时同步核对。LICENSE 与既有许可文本保留法律出处，不承担产品说明。
