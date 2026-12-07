@@ -9,8 +9,8 @@ settings:
   base:
     DEVELOPMENT_TEAM: SVVC4TA784
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: 5
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: 6
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
@@ -25,17 +25,10 @@ targets:
       - path: Resources
       - path: ../public/pets/ledger-owl/spritesheet.webp
         buildPhase: resources
+      - path: ../public/pets/ledger-owl/spritesheet-v2.webp
+        buildPhase: resources
       - path: ../public/load/operator-workbench.webp
         buildPhase: resources
-    preBuildScripts:
-      - name: Stage AppIcon from canonical public asset
-        script: |
-          mkdir -p "${SRCROOT}/Resources/Assets.xcassets/AppIcon.appiconset"
-          cp -f "${SRCROOT}/../public/opl-fleet-cockpit-icon.png" "${SRCROOT}/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
-        inputFiles:
-          - $(SRCROOT)/../public/opl-fleet-cockpit-icon.png
-        outputFiles:
-          - $(SRCROOT)/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
     info:
       path: Config/OPLFleetCockpit-Info.plist
       properties:
@@ -43,9 +36,10 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
         CFBundleDisplayName: OPL Cockpit
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
+          UIApplicationSupportsMultipleScenes: true
         NSLocalNetworkUsageDescription: OPL Fleet Cockpit discovers and reads aggregate status from your self-hosted OPL Fleet Telemetry Gateway on this local network.
         NSBonjourServices:
           # Current Gateway wire identity; retain until its separately deployed migration.

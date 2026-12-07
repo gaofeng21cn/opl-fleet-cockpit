@@ -1,0 +1,196 @@
+{
+  "version": 3,
+  "species": "xunxun",
+  "atlasWidth": 1024,
+  "atlasHeight": 512,
+  "logicalWidth": 360,
+  "logicalHeight": 496,
+  "groundY": 471,
+  "centerX": 180,
+  "parts": {
+    "head_neutral": {
+      "x": 8,
+      "y": 8,
+      "w": 166,
+      "h": 152,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "head_blink": {
+      "x": 186,
+      "y": 8,
+      "w": 166,
+      "h": 152,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "head_happy": {
+      "x": 364,
+      "y": 8,
+      "w": 166,
+      "h": 152,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "head_focus": {
+      "x": 542,
+      "y": 8,
+      "w": 166,
+      "h": 152,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "ear_r": {
+      "x": 724,
+      "y": 8,
+      "w": 74,
+      "h": 178,
+      "pivotX": 0.56,
+      "pivotY": 0.88
+    },
+    "ear_l": {
+      "x": 814,
+      "y": 8,
+      "w": 74,
+      "h": 168,
+      "pivotX": 0.44,
+      "pivotY": 0.88
+    },
+    "tail": {
+      "x": 908,
+      "y": 8,
+      "w": 76,
+      "h": 82,
+      "pivotX": 0.24,
+      "pivotY": 0.56
+    },
+    "torso": {
+      "x": 8,
+      "y": 204,
+      "w": 136,
+      "h": 190,
+      "pivotX": 0.5,
+      "pivotY": 0.84
+    },
+    "ribbon": {
+      "x": 194,
+      "y": 204,
+      "w": 116,
+      "h": 96,
+      "pivotX": 0.14,
+      "pivotY": 0.3
+    },
+    "arm_r": {
+      "x": 330,
+      "y": 204,
+      "w": 68,
+      "h": 122,
+      "pivotX": 0.55,
+      "pivotY": 0.14
+    },
+    "arm_l": {
+      "x": 416,
+      "y": 204,
+      "w": 68,
+      "h": 122,
+      "pivotX": 0.45,
+      "pivotY": 0.14
+    },
+    "foot_r": {
+      "x": 504,
+      "y": 204,
+      "w": 62,
+      "h": 74,
+      "pivotX": 0.46,
+      "pivotY": 0.14
+    },
+    "foot_l": {
+      "x": 594,
+      "y": 204,
+      "w": 62,
+      "h": 74,
+      "pivotX": 0.54,
+      "pivotY": 0.14
+    }
+  },
+  "joints": {
+    "tail": {
+      "x": 216,
+      "y": 369,
+      "scale": 0.84,
+      "restRot": 0.14
+    },
+    "foot_r": {
+      "x": 153,
+      "y": 410,
+      "scale": 0.96,
+      "restRot": 0.035
+    },
+    "foot_l": {
+      "x": 205,
+      "y": 411,
+      "scale": 0.95,
+      "restRot": -0.035
+    },
+    "torso": {
+      "x": 180,
+      "y": 393,
+      "scale": 0.8
+    },
+    "arm_r": {
+      "x": 152,
+      "y": 302,
+      "scale": 0.74,
+      "restRot": -0.05
+    },
+    "arm_l": {
+      "x": 208,
+      "y": 302,
+      "scale": 0.74,
+      "restRot": 0.05
+    },
+    "ribbon": {
+      "x": 209,
+      "y": 284,
+      "scale": 0.72,
+      "restRot": -0.06
+    },
+    "head": {
+      "x": 180,
+      "y": 276,
+      "scale": 0.87
+    },
+    "ear_r": {
+      "dx": -21,
+      "dy": -89,
+      "scale": 0.85,
+      "restRot": -0.04
+    },
+    "ear_l": {
+      "dx": 22,
+      "dy": -88,
+      "scale": 0.85,
+      "restRot": 0.23
+    }
+  },
+  "glowAnchors": {
+    "collar": {
+      "bone": "torso",
+      "dx": 4,
+      "dy": -96,
+      "r": 34
+    },
+    "cheek_r": {
+      "bone": "head",
+      "dx": -34,
+      "dy": -42,
+      "r": 20
+    },
+    "cheek_l": {
+      "bone": "head",
+      "dx": 28,
+      "dy": -42,
+      "r": 20
+    }
+  }
+}

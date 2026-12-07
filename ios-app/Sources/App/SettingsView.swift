@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var store: OPLFleetCockpitStore
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.cockpitTheme) private var palette
     @FocusState private var isServerAddressFocused: Bool
 
     var body: some View {
@@ -17,19 +18,38 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Current source")
                                 .font(.caption)
-                                .foregroundStyle(AmbientTheme.muted)
+                                .foregroundStyle(palette.muted)
                             Text(currentSourceName)
                                 .font(.headline)
                                 .lineLimit(1)
                             Text(currentSourceDetail)
                                 .font(.caption)
-                                .foregroundStyle(AmbientTheme.muted)
+                                .foregroundStyle(palette.muted)
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 8)
                         connectionBadge
                     }
                     .padding(.vertical, 4)
+
+                    LabeledContent("Transport") {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(store.transport == .sse ? palette.primary : (store.transport == .demo ? palette.secondary : palette.muted))
+                                .frame(width: 7, height: 7)
+                            Text(transportDescription)
+                                .font(.caption.weight(.semibold).monospaced())
+                                .foregroundStyle(palette.text)
+                        }
+                    }
+
+                    if let lastArrivalAt = store.lastArrivalAt {
+                        LabeledContent("Last update") {
+                            Text(lastArrivalAt, style: .relative)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(palette.muted)
+                        }
+                    }
 
                     Button(
                         store.isDiscovering ? "Search Again" : "Find on Local Network",
@@ -38,6 +58,8 @@ struct SettingsView: View {
                         store.startDiscovery()
                     }
                 }
+
+                appearanceSection
 
                 standBySection
 
@@ -55,13 +77,13 @@ struct SettingsView: View {
                                             .font(.caption2.weight(.bold))
                                             .foregroundStyle(
                                                 server.kind == .gateway
-                                                    ? AmbientTheme.blue
-                                                    : AmbientTheme.green
+                                                    ? palette.secondary
+                                                    : palette.primary
                                             )
                                     }
                                     Text(server.url.absoluteString)
                                         .font(.caption)
-                                        .foregroundStyle(AmbientTheme.muted)
+                                        .foregroundStyle(palette.muted)
                                 }
                             }
                         }
@@ -89,7 +111,7 @@ struct SettingsView: View {
                     LabeledContent("Metrics", value: "Aggregate only")
                     Text("Fleet Cockpit reads your self-hosted Gateway status. It does not need Codex credentials or router credentials.")
                         .font(.footnote)
-                        .foregroundStyle(AmbientTheme.muted)
+                        .foregroundStyle(palette.muted)
                 }
 
                 Section("About") {
@@ -122,13 +144,12 @@ struct SettingsView: View {
                     )
                     Text("Demo Mode uses sample fleet data for preview and App Store review.")
                         .font(.footnote)
-                        .foregroundStyle(AmbientTheme.muted)
+                        .foregroundStyle(palette.muted)
                 }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaPadding(.bottom, verticalSizeClass == .compact ? 58 : 0)
-            .background(AmbientTheme.background)
+            .background(palette.background)
             .navigationTitle("Settings")
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
@@ -136,6 +157,63 @@ struct SettingsView: View {
                     Button("Done") {
                         isServerAddressFocused = false
                     }
+                }
+            }
+        }
+    }
+
+    private var appearanceSection: some View {
+        Section("Appearance") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Theme")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.muted)
+
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                    spacing: 8
+                ) {
+                    ForEach(CockpitThemeID.allCases) { themeID in
+                        let p = themeID.palette
+                        let selected = store.theme == themeID
+                        Button {
+                            store.setTheme(themeID, syncSkin: true)
+                        } label: {
+                            HStack(spacing: 8) {
+                                HStack(spacing: 2) {
+                                    Circle().fill(p.primary).frame(width: 8, height: 8)
+                                    Circle().fill(p.secondary).frame(width: 8, height: 8)
+                                    Circle().fill(p.accent).frame(width: 8, height: 8)
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(themeID.label)
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(p.text)
+                                        .lineLimit(1)
+                                    Text(themeID.subtitle)
+                                        .font(.caption2)
+                                        .foregroundStyle(p.muted)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(9)
+                            .background(p.background)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(selected ? p.primary : p.line, lineWidth: selected ? 1.8 : 1)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+
+            Picker("Vibe Stage Skin", selection: $store.vibeSkin) {
+                ForEach(VibeSkin.allCases) { skin in
+                    Label(skin.label, systemImage: skin.systemImage).tag(skin)
                 }
             }
         }
@@ -164,12 +242,21 @@ struct SettingsView: View {
             if let message = store.liveActivity.errorMessage {
                 Text(message)
                     .font(.footnote)
-                    .foregroundStyle(AmbientTheme.red)
+                    .foregroundStyle(palette.danger)
             }
         } header: {
             Text("StandBy & Lock Screen")
         } footer: {
             Text("Starts the full-width StandBy view and Lock Screen card. This is separate from the widget gallery.")
+        }
+    }
+
+    private var transportDescription: String {
+        switch store.transport {
+        case .sse: "SSE (/api/v1/events)"
+        case .poll: "POLL (/api/v1/status)"
+        case .demo: "DEMO FIXTURES"
+        case .disconnected: "DISCONNECTED"
         }
     }
 
@@ -218,12 +305,12 @@ struct SettingsView: View {
     }
 
     private var connectionColor: Color {
-        if store.isDemoMode { return AmbientTheme.blue }
+        if store.isDemoMode { return palette.secondary }
         return switch store.connectionState {
-        case .live: AmbientTheme.green
-        case .stale: AmbientTheme.amber
-        case .error: AmbientTheme.red
-        default: store.isDiscovering ? AmbientTheme.green : AmbientTheme.muted
+        case .live: palette.primary
+        case .stale: palette.warn
+        case .error: palette.danger
+        default: store.isDiscovering ? palette.primary : palette.muted
         }
     }
 
@@ -234,7 +321,7 @@ struct SettingsView: View {
         } else {
             switch store.connectionState {
             case .live:
-                StatusPill(status: "live")
+                StatusPill(status: "live", label: store.transport.badgeLabel)
             case .stale:
                 StatusPill(status: "stale")
             case .error:
@@ -246,7 +333,7 @@ struct SettingsView: View {
                             .controlSize(.small)
                         Text("AUTO")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(AmbientTheme.green)
+                            .foregroundStyle(palette.primary)
                     }
                 } else {
                     StatusPill(status: "idle", label: "OFFLINE")

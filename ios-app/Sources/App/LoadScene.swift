@@ -20,7 +20,7 @@ final class LoadScene: SKScene {
 
     override init() {
         super.init(size: logicalSize)
-        scaleMode = .aspectFit
+        scaleMode = .aspectFill
         backgroundColor = UIColor(red: 0.02, green: 0.03, blue: 0.04, alpha: 1)
         anchorPoint = .zero
     }
@@ -395,7 +395,7 @@ final class FleetLoadScene: SKScene {
 
     override init() {
         super.init(size: logicalSize)
-        scaleMode = .aspectFit
+        scaleMode = .aspectFill
         backgroundColor = UIColor(red: 0.02, green: 0.03, blue: 0.04, alpha: 1)
         anchorPoint = .zero
     }
