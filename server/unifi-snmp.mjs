@@ -13,7 +13,8 @@ export function createUnifiSnmpPoller(config, initialClient) {
   let client = initialClient || new NetSnmpClient(config);
   let samples = [];
   const rateWindowMs = Math.max(1000, config.rateWindowMs || config.pollMs * 8);
-  const auxiliaryPollMs = Math.max(1000, config.auxiliaryPollMs || 5000);
+  const auxiliaryPollMs = Math.max(1000, config.auxiliaryPollMs || 30_000);
+  const isIdle = typeof config.isIdle === "function" ? config.isIdle : () => false;
   const auxiliary = {
     clients: null,
     latencyMs: null,
@@ -44,7 +45,8 @@ export function createUnifiSnmpPoller(config, initialClient) {
       if (waitForResult) await auxiliary.inFlight;
       return;
     }
-    if (auxiliary.refreshedAt && Date.now() - auxiliary.refreshedAt < auxiliaryPollMs) return;
+    const effectiveAuxiliaryPollMs = isIdle() ? Math.max(auxiliaryPollMs, 60_000) : auxiliaryPollMs;
+    if (auxiliary.refreshedAt && Date.now() - auxiliary.refreshedAt < effectiveAuxiliaryPollMs) return;
 
     const request = Promise.allSettled([
       hasClientProbe ? client.readClientCount(clientIndexes) : Promise.resolve(null),

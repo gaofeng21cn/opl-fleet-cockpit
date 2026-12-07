@@ -512,6 +512,43 @@ test("NetSnmpClient uses targeted get for CIDR selectors and falls back when ifN
   assert.equal(resolveWanInterfaces(refreshed, ["cidr:192.168.100.0/24"])[0].name, "eth8-replaced");
 });
 
+test("createUnifiSnmpPoller backs off auxiliary probe when isIdle returns true", async () => {
+  let clientCountCalls = 0;
+  let sampleIdx = 0;
+  let idle = true;
+  const timestamps = [
+    "2026-07-25T00:00:00.000Z",
+    "2026-07-25T00:00:01.000Z",
+    "2026-07-25T00:00:02.000Z",
+  ];
+  const poll = createUnifiSnmpPoller({
+    interfaces: ["eth8"],
+    clientInterfaces: ["br0"],
+    pollMs: 1,
+    auxiliaryPollMs: 1000,
+    isIdle: () => idle,
+  }, {
+    readInterfaces: async () => {
+      const ts = timestamps[Math.min(sampleIdx, timestamps.length - 1)];
+      sampleIdx += 1;
+      return sample(ts, [
+        { index: 8, name: "eth8", alias: "WAN", inOctets: BigInt(sampleIdx * 1000), outOctets: BigInt(sampleIdx * 500) },
+        { index: 28, name: "br0", alias: "LAN", inOctets: 0n, outOctets: 0n },
+      ]);
+    },
+    readClientCount: async () => {
+      clientCountCalls += 1;
+      return 12;
+    },
+  });
+
+  await poll();
+  assert.equal(clientCountCalls, 1);
+  await poll();
+  assert.equal(clientCountCalls, 1);
+  idle = false;
+});
+
 test("createUnifiSnmpPoller exposes close() to release the underlying client", () => {
   let closed = false;
   const poll = createUnifiSnmpPoller({ interfaces: ["eth8"], pollMs: 1 }, {

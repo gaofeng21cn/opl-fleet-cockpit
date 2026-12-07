@@ -300,6 +300,10 @@ function PairingApproval({ requestId }) {
   );
 }
 
+function isKioskUserAgent() {
+  return typeof navigator !== "undefined" && navigator.userAgent.includes("AmbientOpsKiosk/");
+}
+
 function useStatus(statusEndpoint = "/api/v1/status") {
   const cached = useMemo(() => {
     try { return JSON.parse(localStorage.getItem("home-status-last") || "null"); } catch { return null; }
@@ -371,6 +375,13 @@ function useStatus(statusEndpoint = "/api/v1/status") {
     const supportsSse = Boolean(eventsUrl) && typeof EventSource === "function";
     const SSE_WATCHDOG_MS = 40_000;
 
+    const isKioskUa = isKioskUserAgent();
+    const isPausedHidden = () => (
+      !isKioskUa
+      && typeof document !== "undefined"
+      && document.visibilityState === "hidden"
+    );
+
     const clearWatchdog = () => {
       if (sseWatchdogTimer) {
         clearTimeout(sseWatchdogTimer);
@@ -386,6 +397,7 @@ function useStatus(statusEndpoint = "/api/v1/status") {
         if (stopped || !eventSource) return;
         eventSource.close();
         eventSource = null;
+        if (isPausedHidden()) return;
         setTransport("poll");
         setConnection(connectionAfterFailure(lastSuccessAt.current, Date.now(), CONNECTION_STALE_GRACE_MS));
         schedulePoll(250);
@@ -399,10 +411,10 @@ function useStatus(statusEndpoint = "/api/v1/status") {
     };
 
     const schedulePoll = (delayMs) => {
-      if (stopped || pollTimer) return;
+      if (stopped || pollTimer || isPausedHidden()) return;
       pollTimer = setTimeout(async () => {
         pollTimer = null;
-        if (stopped || (eventSource && eventSource.readyState === 1)) return;
+        if (stopped || isPausedHidden() || (eventSource && eventSource.readyState === 1)) return;
         const started = performance.now();
         try {
           const response = await fetchWithTimeout(statusEndpoint, { cache: "no-store" });
@@ -425,17 +437,16 @@ function useStatus(statusEndpoint = "/api/v1/status") {
             setConnection(connectionAfterFailure(lastSuccessAt.current, Date.now(), CONNECTION_STALE_GRACE_MS));
           }
         } finally {
-          if (!stopped && (!eventSource || eventSource.readyState !== 1)) {
-            const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+          if (!stopped && !isPausedHidden() && (!eventSource || eventSource.readyState !== 1)) {
             const active = (latestStatusRef.current?.fleet?.oneMinuteTps || 0) > 0;
-            schedulePoll(hidden ? 6000 : active ? 1500 : 2500);
+            schedulePoll(active ? 1500 : 2500);
           }
         }
       }, delayMs);
     };
 
     const connectSse = () => {
-      if (stopped || !supportsSse || eventSource) return;
+      if (stopped || !supportsSse || eventSource || isPausedHidden()) return;
       try {
         eventSource = new EventSource(eventsUrl);
         eventSource.addEventListener("status", (event) => {
@@ -474,6 +485,7 @@ function useStatus(statusEndpoint = "/api/v1/status") {
           clearWatchdog();
           eventSource?.close();
           eventSource = null;
+          if (isPausedHidden()) return;
           setTransport("poll");
           setConnection(connectionAfterFailure(lastSuccessAt.current, Date.now(), CONNECTION_STALE_GRACE_MS));
           schedulePoll(250);
@@ -491,11 +503,45 @@ function useStatus(statusEndpoint = "/api/v1/status") {
       }
     };
 
-    if (supportsSse) {
-      connectSse();
-      schedulePoll(450);
-    } else {
-      schedulePoll(10);
+    const onVisibilityChange = () => {
+      if (stopped || isKioskUa || typeof document === "undefined") return;
+      if (document.visibilityState === "hidden") {
+        clearWatchdog();
+        if (pollTimer) {
+          clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+        if (sseReconnectTimer) {
+          clearTimeout(sseReconnectTimer);
+          sseReconnectTimer = null;
+        }
+        eventSource?.close();
+        eventSource = null;
+        return;
+      }
+      if (sseReconnectTimer) {
+        clearTimeout(sseReconnectTimer);
+        sseReconnectTimer = null;
+      }
+      if (supportsSse) {
+        connectSse();
+        schedulePoll(450);
+      } else {
+        schedulePoll(0);
+      }
+    };
+
+    if (!isKioskUa && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+
+    if (!isPausedHidden()) {
+      if (supportsSse) {
+        connectSse();
+        schedulePoll(450);
+      } else {
+        schedulePoll(10);
+      }
     }
 
     return () => {
@@ -503,6 +549,9 @@ function useStatus(statusEndpoint = "/api/v1/status") {
       clearWatchdog();
       if (pollTimer) clearTimeout(pollTimer);
       if (sseReconnectTimer) clearTimeout(sseReconnectTimer);
+      if (!isKioskUa && typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
       eventSource?.close();
     };
   }, [applyIncoming, statusEndpoint]);
@@ -512,7 +561,7 @@ function useStatus(statusEndpoint = "/api/v1/status") {
 
 function Dashboard({ statusState, displayConnection }) {
   const { status, connection, transport, lastArrivalAt, rttMs, tickerEntries, liveMatrix } = statusState;
-  const isKioskUa = typeof navigator !== "undefined" && navigator.userAgent.includes("AmbientOpsKiosk/");
+  const isKioskUa = isKioskUserAgent();
   const isCompactDesk = useIsCompactDesk();
   const documentVisible = useDocumentVisible();
 

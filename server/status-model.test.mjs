@@ -258,6 +258,8 @@ test("dashboard aggregates machine throughput", () => {
   assert.equal(dashboard.fleet.oneMinuteTps, 30);
   assert.equal(dashboard.fleet.liveMachineCount, 2);
   assert.equal(dashboard.fleet.workingMachineCount, 2);
+  assert.equal(dashboard.codex.tpsHistory, undefined);
+  assert.ok(Array.isArray(dashboard.fleet.tpsHistory));
 });
 
 test("dashboard exposes persisted fleet and per-host network histories", () => {
