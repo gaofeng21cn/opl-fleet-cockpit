@@ -91,10 +91,13 @@ import {
 import {
   buildTickerEntry,
   burnInShiftOffset,
+  countActiveLiveCliPanes,
   decideDirectorView,
   findAttentionMachine,
-  normalizeRequestedView,
   recommendedKioskBrightness,
+  resolveDefaultAutoStandby,
+  resolveInitialView,
+  shouldAllowSwipeNavigation,
   VIEW_LABELS,
   VIEWS,
 } from "./desk-director.mjs";
@@ -565,7 +568,8 @@ function Dashboard({ statusState, displayConnection }) {
   const isCompactDesk = useIsCompactDesk();
   const documentVisible = useDocumentVisible();
 
-  const [view, setView] = useState(() => initialView(displayConnection));
+  const [pinnedView, setPinnedView] = useState(() => initialView(displayConnection));
+  const [view, setView] = useState(pinnedView);
   const [displayScope, setDisplayScope] = useState(() => {
     const stored = localStorage.getItem("ambient-ops-display-scope");
     if (stored === "fleet" || stored === "host") return stored;
@@ -591,12 +595,9 @@ function Dashboard({ statusState, displayConnection }) {
     if (saved === "0") return false;
     return isKioskUa || isCompactDesk;
   });
-  const [autoDirector, setAutoDirector] = useState(() => {
-    const saved = localStorage.getItem("cockpit-auto-director");
-    if (saved === "1") return true;
-    if (saved === "0") return false;
-    return isKioskUa;
-  });
+  const [autoDirector, setAutoDirector] = useState(
+    () => resolveDefaultAutoStandby(safeLocalStorageGet("cockpit-auto-standby")),
+  );
   const [showcaseCycle, setShowcaseCycle] = useState(() => localStorage.getItem("cockpit-showcase-cycle") === "1");
   const [liveCliEnabled, setLiveCliEnabled] = useState(() => localStorage.getItem("cockpit-matrix-live-cli") !== "0");
   const [motionPaused, setMotionPaused] = useState(false);
@@ -610,6 +611,8 @@ function Dashboard({ statusState, displayConnection }) {
   const hudDialogRef = useRef(null);
   const viewRef = useRef(view);
   viewRef.current = view;
+  const pinnedViewRef = useRef(pinnedView);
+  pinnedViewRef.current = pinnedView;
   const pointerStart = useRef(null);
   const longPressTimer = useRef(null);
   const capsuleTimer = useRef(null);
@@ -638,14 +641,11 @@ function Dashboard({ statusState, displayConnection }) {
   const hasWaiting = Boolean(waitingMachine);
   const wanBusy = (Number(status.network?.downloadMbps) || 0) + (Number(status.network?.uploadMbps) || 0) >= 30;
   const hasLiveWork = Number(fleet.oneMinuteTps || 0) > 0.05 || Number(fleet.activeSessions || 0) > 0;
-  const hasLiveCli = Boolean(
-    liveCliEnabled
-    && liveMatrix?.enabled !== false
-    && Array.isArray(liveMatrix?.panes)
-    && liveMatrix.panes.some((p) => p && (p.status === "running" || p.lifecycle === "running" || p.lifecycle === "spawning")),
+  const liveCliCount = useMemo(
+    () => countActiveLiveCliPanes(liveMatrix, { liveCliEnabled }),
+    [liveCliEnabled, liveMatrix],
   );
-  const prevHasWorkRef = useRef(hasLiveWork);
-  const prevHasLiveCliRef = useRef(hasLiveCli);
+  const hasLiveCli = liveCliCount > 0;
   const hasConstrained = status.machines.some((m) => m.status === "live" && m.cpuPercent !== null && m.cpuPercent >= 88);
 
   // Schmitt-trigger Pet 5-act state resolution across all connected computers
@@ -698,15 +698,25 @@ function Dashboard({ statusState, displayConnection }) {
   }, []);
 
   const navigateView = useCallback((nextView, manual = true) => {
-    if (manual) lastManualNavMs.current = Date.now();
+    if (manual) {
+      lastManualNavMs.current = Date.now();
+      pinnedViewRef.current = nextView;
+      setPinnedView(nextView);
+    }
     const changed = viewRef.current !== nextView;
+    viewRef.current = nextView;
     setView(nextView);
     if (immersive && manual && changed) revealCapsule();
   }, [immersive, revealCapsule]);
 
   const switchBy = useCallback((offset) => {
     lastManualNavMs.current = Date.now();
-    setView((current) => VIEWS[(VIEWS.indexOf(current) + offset + VIEWS.length) % VIEWS.length]);
+    const currentIdx = VIEWS.indexOf(viewRef.current);
+    const next = VIEWS[((currentIdx < 0 ? 0 : currentIdx) + offset + VIEWS.length) % VIEWS.length];
+    pinnedViewRef.current = next;
+    viewRef.current = next;
+    setPinnedView(next);
+    setView(next);
     if (immersive) revealCapsule();
   }, [immersive, revealCapsule]);
 
@@ -750,7 +760,11 @@ function Dashboard({ statusState, displayConnection }) {
   }, [immersive]);
 
   useEffect(() => {
-    localStorage.setItem("cockpit-auto-director", autoDirector ? "1" : "0");
+    try { localStorage.setItem("cockpit-pinned-view", pinnedView); } catch { /* ignore */ }
+  }, [pinnedView]);
+
+  useEffect(() => {
+    try { localStorage.setItem("cockpit-auto-standby", autoDirector ? "1" : "0"); } catch { /* ignore */ }
   }, [autoDirector]);
 
   useEffect(() => {
@@ -764,7 +778,11 @@ function Dashboard({ statusState, displayConnection }) {
   const toggleAutoDirector = useCallback((forcedValue) => {
     setAutoDirector((prev) => {
       const next = typeof forcedValue === "boolean" ? forcedValue : !prev;
-      showToast(next ? "AUTO-DIRECTOR · ON" : "AUTO-DIRECTOR · OFF");
+      if (!next && viewRef.current !== pinnedViewRef.current) {
+        viewRef.current = pinnedViewRef.current;
+        setView(pinnedViewRef.current);
+      }
+      showToast(next ? "AUTO-STANDBY · ON" : "AUTO-STANDBY · OFF");
       return next;
     });
   }, [showToast]);
@@ -783,9 +801,9 @@ function Dashboard({ statusState, displayConnection }) {
 
   useEffect(() => {
     if (displayConnection.embedded) return;
-    const next = `/display/${view}`;
+    const next = `/display/${pinnedView}`;
     if (location.pathname !== next) history.replaceState(null, "", next);
-  }, [displayConnection.embedded, view]);
+  }, [displayConnection.embedded, pinnedView]);
 
   useEffect(() => {
     if (selectedMachineId) localStorage.setItem("ambient-ops-machine-id", selectedMachineId);
@@ -804,11 +822,8 @@ function Dashboard({ statusState, displayConnection }) {
     localStorage.setItem("ambient-ops-display-scope", displayScope);
   }, [displayScope]);
 
-  // Auto-Director 2.0: immediate WAITING preemption, live CLI Matrix focus, idle/work choreography, showcase rotation & circadian brightness
+  // Optional Auto-Standby (borrow-and-return Chrono on prolonged silence) & independent Kiosk circadian brightness
   useEffect(() => {
-    const risingWork = (!prevHasWorkRef.current && hasLiveWork) || (!prevHasLiveCliRef.current && hasLiveCli);
-    prevHasWorkRef.current = hasLiveWork;
-    prevHasLiveCliRef.current = hasLiveCli;
     const anyWork = hasLiveWork || hasLiveCli;
     if (anyWork) {
       idleSinceMs.current = null;
@@ -818,38 +833,37 @@ function Dashboard({ statusState, displayConnection }) {
       if (idleSinceMs.current === null) idleSinceMs.current = Date.now();
     }
 
-    const evaluate = (allowChronoWake = false) => {
-      const nowMs = Date.now();
-      const targetView = decideDirectorView({
-        currentView: view,
-        enabled: autoDirector && !hudOpen,
-        hasWork: view === "chrono" ? allowChronoWake : anyWork,
-        hasWaiting,
-        hasLiveCli,
-        liveCliEnabled,
-        showcaseCycle,
-        wanBusy,
-        workSinceMs: workSinceMs.current,
-        idleSinceMs: idleSinceMs.current,
-        nowMs,
-        lastManualNavMs: lastManualNavMs.current,
-      });
+    const evaluate = () => {
+      if (autoDirector && !hudOpen) {
+        const nowMs = Date.now();
+        const targetView = decideDirectorView({
+          currentView: viewRef.current,
+          pinnedView: pinnedViewRef.current,
+          enabled: true,
+          hasWork: anyWork,
+          hasWaiting,
+          hasLiveCli,
+          liveCliEnabled,
+          showcaseCycle,
+          wanBusy,
+          workSinceMs: workSinceMs.current,
+          idleSinceMs: idleSinceMs.current,
+          nowMs,
+          lastManualNavMs: lastManualNavMs.current,
+        });
 
-      if (targetView !== view) {
-        if (hasWaiting && targetView === "pet" && waitingMachine) {
-          setSelectedMachineId(waitingMachine.machineId);
-          setMachineFollowMode("fixed");
-          setDisplayScope("host");
-          showToast(`WAIT · ${waitingMachine.machineName}`);
-        } else if (hasLiveCli && targetView === "matrix") {
-          showToast("AUTO · MATRIX CLI");
-        } else {
-          showToast(targetView === "chrono" ? "AUTO · STANDBY" : `AUTO · ${VIEW_LABELS[targetView]?.toUpperCase() || "WORK"}`);
+        if (targetView !== viewRef.current) {
+          viewRef.current = targetView;
+          setView(targetView);
+          showToast(
+            targetView === "chrono"
+              ? "AUTO · STANDBY"
+              : `AUTO · ${VIEW_LABELS[targetView]?.toUpperCase() || "RESUME"}`,
+          );
         }
-        setView(targetView);
       }
 
-      if (isKioskUa && autoDirector) {
+      if (isKioskUa) {
         const hour = currentHourInZone(status.site?.timeZone);
         const brightness = recommendedKioskBrightness({
           hour,
@@ -861,8 +875,8 @@ function Dashboard({ statusState, displayConnection }) {
       }
     };
 
-    evaluate(risingWork);
-    const timer = setInterval(() => evaluate(false), 12_000);
+    evaluate();
+    const timer = setInterval(evaluate, 12_000);
     return () => clearInterval(timer);
   }, [
     autoDirector,
@@ -873,11 +887,11 @@ function Dashboard({ statusState, displayConnection }) {
     hudOpen,
     isKioskUa,
     liveCliEnabled,
+    pinnedView,
     showcaseCycle,
     showToast,
     status.site?.timeZone,
     view,
-    waitingMachine,
     wanBusy,
   ]);
 
@@ -963,13 +977,21 @@ function Dashboard({ statusState, displayConnection }) {
 
   const onPointerDown = (event) => {
     if (event.target.closest("button, select, input, a, dialog")) return;
-    pointerStart.current = { x: event.clientX, y: event.clientY, time: Date.now() };
+    const allowTouchGesture = shouldAllowSwipeNavigation(event.pointerType);
+    pointerStart.current = {
+      x: event.clientX,
+      y: event.clientY,
+      time: Date.now(),
+      pointerType: event.pointerType,
+    };
     if (longPressTimer.current) clearTimeout(longPressTimer.current);
-    longPressTimer.current = setTimeout(() => {
-      longPressTimer.current = null;
-      pointerStart.current = null;
-      cycleTheme();
-    }, 680);
+    if (allowTouchGesture) {
+      longPressTimer.current = setTimeout(() => {
+        longPressTimer.current = null;
+        pointerStart.current = null;
+        cycleTheme();
+      }, 680);
+    }
   };
 
   const onPointerMove = (event) => {
@@ -988,12 +1010,17 @@ function Dashboard({ statusState, displayConnection }) {
       longPressTimer.current = null;
     }
     if (!pointerStart.current) return;
-    const dx = event.clientX - pointerStart.current.x;
-    const dy = event.clientY - pointerStart.current.y;
-    const dt = Date.now() - pointerStart.current.time;
+    const start = pointerStart.current;
     pointerStart.current = null;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    const dt = Date.now() - start.time;
 
-    if (Math.abs(dx) > 75 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+    if (
+      shouldAllowSwipeNavigation(start.pointerType)
+      && Math.abs(dx) > 75
+      && Math.abs(dx) > Math.abs(dy) * 1.35
+    ) {
       switchBy(dx < 0 ? 1 : -1);
       return;
     }
@@ -1039,6 +1066,11 @@ function Dashboard({ statusState, displayConnection }) {
     showToast(`WAIT · ${waitingMachine.machineName}`);
   }, [navigateView, showToast, waitingMachine]);
 
+  const focusMatrixCli = useCallback(() => {
+    navigateView("matrix", true);
+    showToast("MATRIX · LIVE CLI");
+  }, [navigateView, showToast]);
+
   const backToFleet = useCallback(() => {
     setDisplayScope("fleet");
     showToast("SCOPE · FLEET");
@@ -1082,6 +1114,8 @@ function Dashboard({ statusState, displayConnection }) {
           onDisplayScope={setDisplayScope}
           waitingMachine={waitingMachine}
           onFocusWaiting={focusWaitingMachine}
+          liveCliCount={liveCliCount}
+          onFocusMatrix={focusMatrixCli}
           onReveal={revealCapsule}
           onOpenHud={() => setHudOpen(true)}
         />
@@ -1090,10 +1124,13 @@ function Dashboard({ statusState, displayConnection }) {
           status={status}
           connection={connection}
           transport={transport}
+          view={view}
           displayScope={displayScope}
           onDisplayScope={setDisplayScope}
           waitingMachine={waitingMachine}
           onFocusWaiting={focusWaitingMachine}
+          liveCliCount={liveCliCount}
+          onFocusMatrix={focusMatrixCli}
           theme={theme}
           onCycleTheme={cycleTheme}
           immersive={immersive}
@@ -1218,6 +1255,7 @@ function Dashboard({ statusState, displayConnection }) {
           open={capsuleOpen}
           view={view}
           setView={(v) => navigateView(v, true)}
+          liveCliCount={liveCliCount}
           displayScope={displayScope}
           onDisplayScope={(s) => { setDisplayScope(s); revealCapsule(); }}
           vibeSkin={vibeSkin}
@@ -1235,6 +1273,7 @@ function Dashboard({ statusState, displayConnection }) {
         <BottomNav
           view={view}
           setView={(v) => navigateView(v, true)}
+          liveCliCount={liveCliCount}
           status={status}
           connection={connection}
           transport={transport}
@@ -1283,11 +1322,21 @@ function Dashboard({ statusState, displayConnection }) {
   );
 }
 
+function safeLocalStorageGet(key) {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
 function initialView(displayConnection = DISPLAY_CONNECTION) {
-  if (displayConnection.requestedView) return normalizeRequestedView(displayConnection.requestedView, "vibe");
-  const route = location.pathname.split("/").pop();
-  if (!route || route === "display") return "vibe";
-  return normalizeRequestedView(route, "vibe");
+  return resolveInitialView({
+    requestedView: displayConnection.requestedView,
+    pathname: location.pathname,
+    savedView: safeLocalStorageGet("cockpit-pinned-view"),
+    fallback: "vibe",
+  });
 }
 
 function ImmersiveBar({
@@ -1299,6 +1348,8 @@ function ImmersiveBar({
   onDisplayScope,
   waitingMachine,
   onFocusWaiting,
+  liveCliCount = 0,
+  onFocusMatrix,
   onReveal,
   onOpenHud,
 }) {
@@ -1331,6 +1382,17 @@ function ImmersiveBar({
               <span>WAIT · {compactHostLabel(waitingMachine.machineName, 10)}</span>
             </button>
           ) : null}
+          {liveCliCount > 0 && view !== "matrix" ? (
+            <button
+              type="button"
+              className="immersive-cli-pill"
+              onClick={onFocusMatrix}
+              title={`${liveCliCount} active live CLI stream(s) in Matrix`}
+            >
+              <Terminal size={10} />
+              <span>CLI ×{liveCliCount}</span>
+            </button>
+          ) : null}
           {status.demo ? <span className="immersive-demo-tag">DEMO</span> : null}
         </div>
         <div className="immersive-corner">
@@ -1353,10 +1415,13 @@ function Header({
   status,
   connection,
   transport,
+  view,
   displayScope,
   onDisplayScope,
   waitingMachine,
   onFocusWaiting,
+  liveCliCount = 0,
+  onFocusMatrix,
   theme,
   onCycleTheme,
   immersive,
@@ -1382,6 +1447,17 @@ function Header({
           >
             <AlertTriangle size={12} />
             <span>WAIT · {compactHostLabel(waitingMachine.machineName, 14)}</span>
+          </button>
+        ) : null}
+        {liveCliCount > 0 && view !== "matrix" ? (
+          <button
+            type="button"
+            className="header-cli-pill"
+            onClick={onFocusMatrix}
+            title={`${liveCliCount} active live CLI stream(s) in Matrix`}
+          >
+            <Terminal size={12} />
+            <span>CLI ×{liveCliCount}</span>
           </button>
         ) : null}
         {status.demo ? <span className="mode-label">DEMO</span> : null}
@@ -2978,6 +3054,7 @@ function FloatingCapsule({
   open,
   view,
   setView,
+  liveCliCount = 0,
   displayScope,
   onDisplayScope,
   vibeSkin,
@@ -3006,6 +3083,9 @@ function FloatingCapsule({
             onClick={() => setView(id)}
           >
             <Icon size={18} />
+            {id === "matrix" && liveCliCount > 0 && view !== "matrix" ? (
+              <i className="nav-cli-dot" aria-hidden="true" />
+            ) : null}
           </button>
         ))}
       </div>
@@ -3032,7 +3112,7 @@ function FloatingCapsule({
           className={`capsule-pill-btn capsule-auto-btn ${autoDirector ? "is-on" : ""}`}
           aria-pressed={autoDirector}
           onClick={onToggleAutoDirector}
-          title="Toggle Auto-Director"
+          title="Optional Auto-Standby (Chrono on prolonged idle, wakes back to your pinned screen)"
         >
           AUTO
         </button>
@@ -3058,6 +3138,7 @@ function FloatingCapsule({
 function BottomNav({
   view,
   setView,
+  liveCliCount = 0,
   status,
   connection,
   transport,
@@ -3086,6 +3167,9 @@ function BottomNav({
           >
             <Icon size={20} />
             <span>{VIEW_LABELS[id]}</span>
+            {id === "matrix" && liveCliCount > 0 && view !== "matrix" ? (
+              <i className="nav-cli-dot" aria-hidden="true" />
+            ) : null}
           </button>
         ))}
       </div>
@@ -3099,8 +3183,9 @@ function BottomNav({
         <button
           type="button"
           className={`util-pill ${autoDirector ? "is-on" : ""}`}
+          aria-pressed={autoDirector}
           onClick={onToggleAutoDirector}
-          title="Auto-Director idle/work switching"
+          title="Optional Auto-Standby (Chrono on prolonged idle, wakes back to your pinned screen)"
         >
           <AudioLines size={13} />
           <span>AUTO</span>
@@ -3230,7 +3315,7 @@ function GeekHudDialog({
                   IMMERSIVE: {immersive ? "ON" : "OFF"}
                 </button>
                 <button type="button" className={autoDirector ? "active" : ""} onClick={() => onAutoDirector(!autoDirector)}>
-                  AUTO-DIRECTOR: {autoDirector ? "ON" : "OFF"}
+                  AUTO-STANDBY: {autoDirector ? "ON" : "OFF"}
                 </button>
                 <button type="button" className={liveCliEnabled ? "active" : ""} onClick={() => onLiveCliEnabled(!liveCliEnabled)}>
                   LIVE CLI: {liveCliEnabled ? "ON" : "OFF"}

@@ -245,7 +245,8 @@ button {
   border: 1px solid var(--line);
   color: var(--muted);
 }
-.header-wait-pill {
+.header-wait-pill,
+.header-cli-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -259,6 +260,11 @@ button {
   font-weight: 750;
   color: var(--warn);
   white-space: nowrap;
+}
+.header-cli-pill {
+  border-color: var(--chrono-active-border);
+  background: var(--chrono-glow);
+  color: var(--primary);
 }
 .transport-badge.sse { border-color: var(--chrono-active-border); color: var(--primary); background: var(--chrono-glow); }
 .divider { width: 1px; height: 18px; background: var(--line); }
@@ -338,6 +344,7 @@ button {
 .immersive-view-pill,
 .immersive-scope-pill,
 .immersive-wait-pill,
+.immersive-cli-pill,
 .immersive-pill,
 .immersive-hud-btn {
   display: inline-flex;
@@ -362,6 +369,12 @@ button {
   max-width: 152px;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.immersive-cli-pill {
+  border-color: var(--chrono-active-border);
+  background: var(--chrono-glow);
+  color: var(--primary);
   white-space: nowrap;
 }
 .immersive-demo-tag { font-family: var(--font-mono); font-size: 8px; font-weight: 700; color: var(--muted); opacity: 0.75; }
@@ -481,6 +494,7 @@ button {
 .capsule-actions { display: flex; align-items: center; gap: 2px; }
 .capsule-views button,
 .capsule-icon-btn {
+  position: relative;
   width: 32px;
   height: 30px;
   display: grid;
@@ -490,6 +504,17 @@ button {
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
+}
+.nav-cli-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 6px var(--primary);
+  pointer-events: none;
 }
 .capsule-views button.active {
   color: var(--bg);
@@ -1684,6 +1709,7 @@ dialog.geek-hud-dialog::backdrop {
   .immersive-view-pill,
   .immersive-scope-pill,
   .immersive-wait-pill,
+  .immersive-cli-pill,
   .immersive-pill,
   .immersive-hud-btn {
     position: relative;
@@ -1694,9 +1720,11 @@ dialog.geek-hud-dialog::backdrop {
     gap: 5px;
   }
   .immersive-wait-pill { max-width: 142px; padding: 0 7px; font-size: 9.5px; }
+  .immersive-cli-pill { padding: 0 7px; font-size: 9.5px; }
   .immersive-view-pill::after,
   .immersive-scope-pill::after,
   .immersive-wait-pill::after,
+  .immersive-cli-pill::after,
   .immersive-pill::after,
   .immersive-hud-btn::after {
     content: "";
@@ -1709,7 +1737,8 @@ dialog.geek-hud-dialog::backdrop {
   .top-header { column-gap: 8px; padding: 0 6px; }
   .top-header h1 { font-size: 13.5px; }
   .header-site-name, .source-label, .header-status .divider { display: none; }
-  .header-wait-pill { height: 22px; padding: 0 6px; font-size: 9.5px; }
+  .header-wait-pill,
+  .header-cli-pill { height: 22px; padding: 0 6px; font-size: 9.5px; }
   .top-header time { font-size: 15px; }
   .scope-switch button { min-width: 46px; height: 24px; padding: 0 7px; font-size: 10px; }
   .bottom-nav { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; padding: 0 6px; }

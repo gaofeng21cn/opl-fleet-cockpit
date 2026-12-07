@@ -47,6 +47,49 @@ export function normalizeRequestedView(rawView, fallback = "vibe") {
   return VIEW_ALIASES[key] || fallback;
 }
 
+export function resolveInitialView({
+  requestedView = null,
+  pathname = "",
+  savedView = null,
+  fallback = "vibe",
+} = {}) {
+  if (requestedView) {
+    const key = String(requestedView).trim().toLowerCase();
+    if (VIEW_ALIASES[key]) return VIEW_ALIASES[key];
+  }
+  const route = String(pathname || "").split("/").filter(Boolean).pop() || "";
+  if (route && route !== "display") {
+    const routeKey = route.trim().toLowerCase();
+    if (VIEW_ALIASES[routeKey]) return VIEW_ALIASES[routeKey];
+  }
+  if (savedView) {
+    const savedKey = String(savedView).trim().toLowerCase();
+    if (VIEW_ALIASES[savedKey]) return VIEW_ALIASES[savedKey];
+  }
+  return normalizeRequestedView(fallback, "vibe");
+}
+
+export function resolveDefaultAutoStandby(storedValue) {
+  return storedValue === "1";
+}
+
+export function shouldAllowSwipeNavigation(pointerType) {
+  return pointerType === "touch";
+}
+
+export function countActiveLiveCliPanes(liveMatrix, { liveCliEnabled = true } = {}) {
+  if (!liveCliEnabled || liveMatrix?.enabled === false || !Array.isArray(liveMatrix?.panes)) {
+    return 0;
+  }
+  let count = 0;
+  for (const pane of liveMatrix.panes) {
+    if (pane && (pane.status === "running" || pane.lifecycle === "running" || pane.lifecycle === "spawning")) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export function findAttentionMachine(machines) {
   const list = Array.isArray(machines) ? machines : [];
   const waiting = list.find((m) => m?.status === "live" && m?.pet?.state === "waiting");
@@ -58,8 +101,9 @@ export function findAttentionMachine(machines) {
 
 export function decideDirectorView({
   currentView,
-  enabled,
-  hasWork,
+  pinnedView = null,
+  enabled = false,
+  hasWork = false,
   hasWaiting = false,
   hasLiveCli = false,
   liveCliEnabled = true,
@@ -72,44 +116,38 @@ export function decideDirectorView({
   idleThresholdMs = 180_000,
   manualCooldownMs = 90_000,
 } = {}) {
+  // User-Pinned First: live CLI streams and waiting alerts surface via non-intrusive badges
+  // and never hijack the user's selected screen.
+  void hasWaiting;
+  void liveCliEnabled;
+
   const safeCurrent = VIEWS.includes(currentView) ? currentView : "vibe";
   if (!enabled) return safeCurrent;
 
-  const inManualCooldown = lastManualNavMs > 0 && nowMs - lastManualNavMs < manualCooldownMs;
+  const homeView = VIEWS.includes(pinnedView)
+    ? pinnedView
+    : (safeCurrent !== "chrono" ? safeCurrent : "vibe");
+  const activeWork = Boolean(hasWork || hasLiveCli);
 
-  // Priority 1: Immediate preemption when an agent awaits human input!
-  // Wakes Chrono standby immediately, or switches from Vibe/Pulse once manual touch cooldown expires.
-  if (hasWaiting && (safeCurrent === "chrono" || !inManualCooldown)) {
-    return "pet";
+  // If the user explicitly selected Chrono as their screen, honor it without waking away.
+  if (homeView === "chrono" && !showcaseCycle) {
+    return "chrono";
   }
 
-  // Priority 2: Real CLI command stream active -> showcase live terminal wall unless inspecting Machines or cooling down
-  if (hasLiveCli && liveCliEnabled && (safeCurrent === "chrono" || (!inManualCooldown && safeCurrent !== "machines"))) {
-    return "matrix";
+  const inManualCooldown = lastManualNavMs > 0 && nowMs - lastManualNavMs < manualCooldownMs;
+
+  // Borrow-and-return wake: when work resumes during standby, return to the user's pinned screen.
+  if (activeWork && safeCurrent === "chrono" && homeView !== "chrono") {
+    return homeView;
   }
 
   if (inManualCooldown) {
     return safeCurrent;
   }
 
-  if (hasWork && safeCurrent === "chrono") {
-    return "vibe";
-  }
-
+  // Optional showcase rotation (opt-in only): Vibe (75s) -> Pet (25s) -> Pulse (20s if WAN active)
   if (
-    !hasWork
-    && !hasLiveCli
-    && !hasWaiting
-    && Number.isFinite(idleSinceMs)
-    && nowMs - idleSinceMs >= idleThresholdMs
-    && (safeCurrent === "vibe" || safeCurrent === "pulse" || safeCurrent === "pet" || safeCurrent === "matrix")
-  ) {
-    return "chrono";
-  }
-
-  // Optional gentle active showcase rotation: Vibe (75s) -> Pet (25s) -> Pulse (20s if WAN active)
-  if (
-    hasWork
+    activeWork
     && showcaseCycle
     && Number.isFinite(workSinceMs)
     && nowMs - workSinceMs >= 120_000
@@ -122,6 +160,17 @@ export function decideDirectorView({
     return "pulse";
   }
 
+  // Optional burn-in standby: enter Chrono after prolonged fleet-wide silence
+  if (
+    !activeWork
+    && Number.isFinite(idleSinceMs)
+    && nowMs - idleSinceMs >= idleThresholdMs
+    && safeCurrent !== "chrono"
+  ) {
+    return "chrono";
+  }
+
+  // If currently on an unpinned view when showcaseCycle is off, stay strictly on safeCurrent
   return safeCurrent;
 }
 
