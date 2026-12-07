@@ -50,7 +50,7 @@ struct AmbientStatus: Codable, Hashable, Sendable {
         return machines.sorted {
             if $0.status == "live", $1.status != "live" { return true }
             if $0.status != "live", $1.status == "live" { return false }
-            return $0.oneMinute.tps > $1.oneMinute.tps
+            return $0.effectiveTps > $1.effectiveTps
         }.first
     }
 
@@ -108,12 +108,16 @@ struct AmbientStatus: Codable, Hashable, Sendable {
 struct DailyTelemetry: Codable, Hashable, Sendable {
     var date: String? = nil
     var totalTokens: Double? = nil
+    var cachedTokens: Double? = nil
+    var reasoningTokens: Double? = nil
+    var totalRequests: Double? = nil
     var peakOneMinuteTps: Double? = nil
     var peakAt: String? = nil
     var cacheSavingsPercent: Double? = nil
     var currentStreakSeconds: Double? = nil
     var longestStreakSeconds: Double? = nil
     var activeSeconds: Double? = nil
+    var lastActiveAt: String? = nil
     var hourlyTokens: [Double]? = nil
 }
 
@@ -121,6 +125,11 @@ struct HarnessMetrics: Codable, Hashable, Sendable {
     var tps: Double? = nil
     var requests: Double? = nil
     var activeSessions: Double? = nil
+    var oneMinute: TokenWindow? = nil
+
+    var effectiveTps: Double {
+        max(0, oneMinute?.tps ?? tps ?? 0)
+    }
 }
 
 enum HarnessShortCode {
@@ -138,15 +147,29 @@ enum HarnessShortCode {
         }
     }
 
+    static func displayLabel(for key: String) -> String {
+        switch key.lowercased() {
+        case "codex": "CODEX"
+        case "antigravity": "AGY"
+        case "claude": "CLAUDE"
+        case "gemini": "GEMINI"
+        case "cromma_bees": "BEES"
+        case "opencode": "OPENCODE"
+        case "cursor": "CURSOR"
+        case "other": "OTHER"
+        default: key.uppercased()
+        }
+    }
+
     static func summary(from harnesses: [String: HarnessMetrics]?, limit: Int = 3) -> String? {
         guard let harnesses, !harnesses.isEmpty else { return nil }
         let active = harnesses
             .filter { (_, metrics) in
-                (metrics.tps ?? 0) > 0 || (metrics.activeSessions ?? 0) > 0
+                metrics.effectiveTps > 0 || (metrics.activeSessions ?? 0) > 0
             }
             .sorted { lhs, rhs in
-                let lt = lhs.value.tps ?? 0
-                let rt = rhs.value.tps ?? 0
+                let lt = lhs.value.effectiveTps
+                let rt = rhs.value.effectiveTps
                 if lt != rt { return lt > rt }
                 let ls = lhs.value.activeSessions ?? 0
                 let rs = rhs.value.activeSessions ?? 0
@@ -156,7 +179,7 @@ enum HarnessShortCode {
             .prefix(max(1, limit))
             .map { key, metrics in
                 let code = short(for: key)
-                let tps = metrics.tps ?? 0
+                let tps = metrics.effectiveTps
                 let sessions = Int((metrics.activeSessions ?? 0).rounded())
                 if tps <= 0, sessions > 0 {
                     return "\(code) ×\(sessions)"
@@ -191,6 +214,12 @@ struct ServerCapabilities: Codable, Hashable, Sendable {
     let network: Bool?
     let persistentHistory: Bool?
     let webDisplay: Bool?
+    var fleetHistory: Bool? = nil
+    var hostNetwork: Bool? = nil
+    var eventsStream: Bool? = nil
+    var matrixLiveStream: Bool? = nil
+    var dailyTelemetry: Bool? = nil
+    var harnesses: Bool? = nil
 
     var supportsNetwork: Bool {
         network ?? networkHistory
@@ -223,6 +252,12 @@ struct NetworkHistoryPoint: Codable, Hashable, Sendable, Identifiable {
     var atDate: Date? { AmbientISO8601.date(from: at) }
 }
 
+struct MachineNetworkSample: Codable, Hashable, Sendable {
+    var downloadMbps: Double? = nil
+    var uploadMbps: Double? = nil
+    var sampledAt: String? = nil
+}
+
 struct CodexStatus: Codable, Hashable, Sendable {
     let status: String
     let oneMinuteTps: Double
@@ -236,6 +271,11 @@ struct CodexStatus: Codable, Hashable, Sendable {
     let machineCount: Double
     let liveMachineCount: Double
     let staleMachineCount: Double
+    var oneMinuteRequests: Double? = nil
+    var oneMinuteInputTokens: Double? = nil
+    var oneMinuteOutputTokens: Double? = nil
+    var oneMinuteCachedInputTokens: Double? = nil
+    var oneMinuteReasoningOutputTokens: Double? = nil
     var harnesses: [String: HarnessMetrics]? = nil
 }
 
@@ -255,6 +295,11 @@ struct FleetStatus: Codable, Hashable, Sendable {
     let workingMachineCount: Double?
     let tpsHistory: [MachineTPSHistoryPoint]?
     let loadVisualState: LoadVisualState?
+    var oneMinuteRequests: Double? = nil
+    var oneMinuteInputTokens: Double? = nil
+    var oneMinuteOutputTokens: Double? = nil
+    var oneMinuteCachedInputTokens: Double? = nil
+    var oneMinuteReasoningOutputTokens: Double? = nil
     var harnesses: [String: HarnessMetrics]? = nil
 }
 
@@ -279,11 +324,26 @@ struct MachineStatus: Codable, Hashable, Sendable, Identifiable {
     let loadVisualState: LoadVisualState
     var oplFleet: OPLFleetAgentStatus? = nil
     var harnesses: [String: HarnessMetrics]? = nil
+    var network: MachineNetworkSample? = nil
 
     var id: String { machineId }
     var generatedDate: Date? { AmbientISO8601.date(from: generatedAt) }
     var isAwaitingInput: Bool { status == "live" && pet?.state == "waiting" }
     var harnessSummary: String? { HarnessShortCode.summary(from: harnesses) }
+
+    var effectiveTps: Double {
+        let direct = max(0, oneMinute.tps)
+        guard let harnesses, !harnesses.isEmpty else { return direct }
+        let harnessSum = harnesses.values.reduce(0.0) { $0 + $1.effectiveTps }
+        return max(direct, harnessSum)
+    }
+
+    var effectiveSessions: Double {
+        let direct = max(0, activeSessions)
+        guard let harnesses, !harnesses.isEmpty else { return direct }
+        let harnessSum = harnesses.values.reduce(0.0) { $0 + max(0, ($1.activeSessions ?? 0).rounded()) }
+        return max(direct, harnessSum)
+    }
 }
 
 struct OPLFleetAgentStatus: Codable, Hashable, Sendable {
@@ -311,6 +371,25 @@ struct TokenWindow: Codable, Hashable, Sendable {
     let cachedInputTokens: Double?
     let reasoningOutputTokens: Double?
     let requests: Double?
+    var cachePercent: Double? = nil
+
+    init(
+        tps: Double,
+        inputTokens: Double? = nil,
+        outputTokens: Double? = nil,
+        cachedInputTokens: Double? = nil,
+        reasoningOutputTokens: Double? = nil,
+        requests: Double? = nil,
+        cachePercent: Double? = nil
+    ) {
+        self.tps = tps
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.cachedInputTokens = cachedInputTokens
+        self.reasoningOutputTokens = reasoningOutputTokens
+        self.requests = requests
+        self.cachePercent = cachePercent
+    }
 }
 
 struct PetStatus: Codable, Hashable, Sendable {
@@ -374,6 +453,92 @@ struct LoadVisualState: Codable, Hashable, Sendable {
     }
 }
 
+struct MatrixLogLine: Codable, Hashable, Sendable {
+    let text: String
+    let tone: String
+
+    init(text: String, tone: String = "normal") {
+        self.text = text
+        self.tone = tone
+    }
+
+    init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(),
+           let plain = try? single.decode(String.self) {
+            self.text = plain
+            self.tone = "normal"
+            return
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+        self.tone = try container.decodeIfPresent(String.self, forKey: .tone) ?? "normal"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case text
+        case tone
+    }
+}
+
+struct MatrixLivePane: Codable, Hashable, Sendable, Identifiable {
+    var key: String? = nil
+    var machineId: String? = nil
+    var machineName: String? = nil
+    var paneId: String? = nil
+    var executedOn: String? = nil
+    var routeChannel: String? = nil
+    var originCarrier: String? = nil
+    var originContext: String? = nil
+    var taskCategory: String? = nil
+    var commandSummary: String? = nil
+    var lifecycle: String? = nil
+    var status: String? = nil
+    var startedAt: String? = nil
+    var finishedAt: String? = nil
+    var exitCode: Int? = nil
+    var durationMs: Double? = nil
+    var peakRssMb: Double? = nil
+    var woken: Bool? = nil
+    var lingerRemainingMs: Double? = nil
+    var lineCount: Int? = nil
+    var lines: [MatrixLogLine]? = nil
+
+    var id: String {
+        key ?? "\(machineId ?? "node")::\(paneId ?? UUID().uuidString)"
+    }
+}
+
+struct MatrixLiveSnapshot: Codable, Hashable, Sendable {
+    var enabled: Bool = true
+    var updatedAt: String? = nil
+    var panes: [MatrixLivePane] = []
+
+    static let empty = MatrixLiveSnapshot(enabled: true, updatedAt: nil, panes: [])
+}
+
+enum TransportKind: String, Codable, Sendable, Equatable {
+    case demo
+    case sse
+    case poll
+    case disconnected
+
+    var badgeLabel: String {
+        switch self {
+        case .demo: "DEMO"
+        case .sse: "SSE"
+        case .poll: "POLL"
+        case .disconnected: "OFF"
+        }
+    }
+}
+
+struct TickerEntry: Identifiable, Hashable, Sendable {
+    let id: String
+    let text: String
+    let tone: String
+    let timestamp: Date
+}
+
 enum LoadStatePalette {
     static func label(for state: String) -> String {
         switch state {
@@ -401,16 +566,25 @@ extension Double {
 
 enum AmbientISO8601 {
     static func date(from value: String) -> Date? {
-        formatter().date(from: value)
+        if let withFractional = fractionalFormatter().date(from: value) {
+            return withFractional
+        }
+        return basicFormatter().date(from: value)
     }
 
     static func string(from date: Date) -> String {
-        formatter().string(from: date)
+        fractionalFormatter().string(from: date)
     }
 
-    private static func formatter() -> ISO8601DateFormatter {
+    private static func fractionalFormatter() -> ISO8601DateFormatter {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }
+
+    private static func basicFormatter() -> ISO8601DateFormatter {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
         return formatter
     }
 }

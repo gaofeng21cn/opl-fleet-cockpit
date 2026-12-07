@@ -2,9 +2,12 @@ import SwiftUI
 
 struct MachinesView: View {
     @Bindable var store: OPLFleetCockpitStore
+    let openDisplay: (DisplayMode) -> Void
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.cockpitTheme) private var palette
 
-    private var largeCanvas: Bool { horizontalSizeClass == .regular }
+    @State private var inspectedMachineID: String? = nil
 
     private var machines: [MachineStatus] {
         store.status.machines.sorted {
@@ -15,74 +18,116 @@ struct MachinesView: View {
         }
     }
 
-    var body: some View {
-        NavigationStack {
-            Group {
-                if largeCanvas {
-                    ScrollView {
-                        Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                            ForEach(Array(stride(from: 0, to: machines.count, by: 2)), id: \.self) { index in
-                                if index + 1 < machines.count {
-                                    GridRow {
-                                        machineLink(machines[index])
-                                        machineLink(machines[index + 1])
-                                    }
-                                } else {
-                                    machineLink(machines[index])
-                                        .gridCellColumns(2)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 20)
-                    }
-                } else {
-                    List(machines) { machine in
-                        NavigationLink(value: machine) {
-                            MachineRow(
-                                machine: machine,
-                                isFocused: store.selectedMachine?.machineId == machine.machineId
-                            )
-                        }
-                        .listRowBackground(AmbientTheme.surface)
-                    }
-                    .scrollContentBackground(.hidden)
-                }
-            }
-            .background(AmbientTheme.background)
-            .navigationTitle(store.isFleet ? "Machines" : "Machine")
-            .navigationDestination(for: MachineStatus.self) { machine in
-                MachineDetailView(machine: machine) {
-                    store.selectMachine(machine.machineId)
-                }
-            }
-            .overlay {
-                if machines.isEmpty {
-                    ContentUnavailableView(
-                        "No machines",
-                        systemImage: "desktopcomputer.trianglebadge.exclamationmark",
-                        description: Text("No Codex hosts are reporting to this server.")
-                    )
-                }
-            }
+    private var inspectedMachine: MachineStatus? {
+        if let inspectedMachineID,
+           let matched = machines.first(where: { $0.machineId == inspectedMachineID }) {
+            return matched
         }
+        return store.selectedMachine ?? machines.first
     }
 
-    private func machineLink(_ machine: MachineStatus) -> some View {
-        NavigationLink(value: machine) {
-            MachineCard(
-                machine: machine,
-                isFocused: store.selectedMachine?.machineId == machine.machineId
-            )
+    var body: some View {
+        GeometryReader { proxy in
+            let isAX = dynamicTypeSize.isAccessibilitySize
+            let useSplitInspector = proxy.size.width >= 820 && !isAX && !machines.isEmpty
+
+            if useSplitInspector {
+                HStack(spacing: 0) {
+                    NavigationStack {
+                        gridBody(width: proxy.size.width - 340, isAX: isAX, splitSelection: true)
+                            .navigationTitle(store.isFleet ? "Machines" : "Machine")
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    Divider().overlay(palette.line)
+
+                    if let machine = inspectedMachine {
+                        MachineDetailView(
+                            machine: machine,
+                            serverURL: OPLFleetCockpitClient.normalizedServerURL(store.serverAddress),
+                            onFocus: {
+                                store.selectMachine(machine.machineId)
+                            },
+                            onOpenPet: {
+                                store.selectMachine(machine.machineId)
+                                openDisplay(.pet)
+                            }
+                        )
+                        .frame(width: 340)
+                        .background(palette.background)
+                    }
+                }
+            } else {
+                NavigationStack {
+                    gridBody(width: proxy.size.width, isAX: isAX, splitSelection: false)
+                        .navigationTitle(store.isFleet ? "Machines" : "Machine")
+                        .navigationDestination(for: MachineStatus.self) { machine in
+                            MachineDetailView(
+                                machine: machine,
+                                serverURL: OPLFleetCockpitClient.normalizedServerURL(store.serverAddress),
+                                onFocus: {
+                                    store.selectMachine(machine.machineId)
+                                },
+                                onOpenPet: {
+                                    store.selectMachine(machine.machineId)
+                                    openDisplay(.pet)
+                                }
+                            )
+                        }
+                }
+            }
         }
-        .buttonStyle(.plain)
+        .background(palette.background)
+    }
+
+    @ViewBuilder
+    private func gridBody(width: CGFloat, isAX: Bool, splitSelection: Bool) -> some View {
+        let minCardWidth: CGFloat = isAX ? 320 : 276
+        let columns = [GridItem(.adaptive(minimum: min(minCardWidth, max(220, width - 32)), maximum: 460), spacing: 12)]
+
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(machines) { machine in
+                    let focused = store.selectedMachine?.machineId == machine.machineId
+                    let selectedInSplit = splitSelection && inspectedMachine?.machineId == machine.machineId
+                    if splitSelection {
+                        Button {
+                            inspectedMachineID = machine.machineId
+                        } label: {
+                            MachineCard(machine: machine, isFocused: focused, isSelected: selectedInSplit)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        NavigationLink(value: machine) {
+                            MachineCard(machine: machine, isFocused: focused, isSelected: false)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .refreshable { await store.refresh() }
+        .background(palette.background)
+        .overlay {
+            if machines.isEmpty {
+                ContentUnavailableView(
+                    "No machines",
+                    systemImage: "desktopcomputer.trianglebadge.exclamationmark",
+                    description: Text("No Codex hosts are reporting to this server.")
+                )
+            }
+        }
     }
 
     private func priority(_ machine: MachineStatus) -> Int {
         switch machine.status {
-        case "error": 0
-        case "stale": 1
-        default: machine.loadVisualState.state == "constrained" ? 2 : 3
+        case "error": return 0
+        case "stale": return 1
+        default:
+            if machine.isAwaitingInput { return 1 }
+            return machine.loadVisualState.state == "constrained" ? 2 : 3
         }
     }
 }
@@ -90,91 +135,98 @@ struct MachinesView: View {
 private struct MachineCard: View {
     let machine: MachineStatus
     let isFocused: Bool
+    let isSelected: Bool
+    @Environment(\.cockpitTheme) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(spacing: 11) {
+        let stateKey = machine.isAwaitingInput ? "waiting" : (machine.status == "live" ? machine.loadVisualState.state : machine.status)
+        let accentColor = palette.statusColor(stateKey)
+
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
                 Image(systemName: machineIcon(machine.platform))
-                    .font(.title2)
-                    .foregroundStyle(AmbientTheme.statusColor(machine.status))
-                    .frame(width: 30)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 7) {
+                    .font(.title3)
+                    .foregroundStyle(accentColor)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
                         Text(machine.machineName)
                             .font(.headline)
+                            .foregroundStyle(palette.text)
                             .lineLimit(1)
                         if isFocused {
                             Image(systemName: "scope")
-                                .font(.subheadline)
-                                .foregroundStyle(AmbientTheme.green)
+                                .font(.caption)
+                                .foregroundStyle(palette.primary)
                                 .accessibilityLabel("Focused machine")
                         }
                     }
-                    Text(machine.platform)
-                        .font(.subheadline)
-                        .foregroundStyle(AmbientTheme.muted)
+                    Text(machine.harnessSummary.map { "\(machine.platform) · \($0)" } ?? machine.platform)
+                        .font(.caption)
+                        .foregroundStyle(palette.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 6)
                 Text(secondaryState)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(AmbientTheme.statusColor(
-                        machine.status == "live" ? machine.loadVisualState.state : machine.status
-                    ))
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(accentColor)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(AmbientTheme.muted)
+                    .foregroundStyle(palette.muted)
             }
 
-            Divider()
+            Divider().overlay(palette.line)
 
-            HStack(alignment: .bottom, spacing: 16) {
+            HStack(alignment: .bottom, spacing: 14) {
                 cardMetric(
                     "TPS",
                     MetricFormat.tps(machine.oneMinute.tps),
-                    color: AmbientTheme.green,
+                    color: palette.primary,
                     primary: true
                 )
                 cardMetric("Active", MetricFormat.integer(machine.activeSessions))
                 cardMetric("CPU", MetricFormat.percent(machine.cpuPercent))
             }
 
-            Divider()
+            Divider().overlay(palette.line)
 
-            HStack(alignment: .bottom, spacing: 16) {
+            HStack(alignment: .bottom, spacing: 14) {
                 cardMetric("5 min", MetricFormat.tps(machine.fiveMinutes.tps), compact: true)
                 cardMetric("Memory", MetricFormat.percent(machine.memoryPercent), compact: true)
                 cardMetric("Cache", MetricFormat.percent(machine.cachePercent), compact: true)
             }
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, minHeight: 214, alignment: .topLeading)
-        .background(AmbientTheme.surface)
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 196, alignment: .topLeading)
+        .background(isSelected ? palette.elevated : palette.surface)
         .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(isFocused ? AmbientTheme.green.opacity(0.35) : AmbientTheme.line)
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isSelected ? palette.secondary : (isFocused ? palette.primary.opacity(0.5) : palette.line), lineWidth: isSelected ? 1.6 : 1)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
     }
 
     private func cardMetric(
         _ label: String,
         _ value: String,
-        color: Color = .primary,
+        color: Color? = nil,
         primary: Bool = false,
         compact: Bool = false
     ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(label.uppercased())
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(AmbientTheme.muted)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(palette.muted)
+                .lineLimit(1)
             Text(value)
                 .font(.system(
-                    size: primary ? 27 : (compact ? 18 : 22),
-                    weight: .semibold,
-                    design: .rounded
+                    primary ? .title2 : (compact ? .headline : .title3),
+                    design: .rounded,
+                    weight: .semibold
                 ))
-                .foregroundStyle(color)
+                .foregroundStyle(color ?? palette.text)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
@@ -183,90 +235,110 @@ private struct MachineCard: View {
     }
 
     private var secondaryState: String {
-        machine.status == "live"
-            ? LoadStatePalette.label(for: machine.loadVisualState.state)
-            : machine.status.uppercased()
-    }
-}
-
-private struct MachineRow: View {
-    let machine: MachineStatus
-    let isFocused: Bool
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
-    private var largeCanvas: Bool { horizontalSizeClass == .regular }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: machineIcon(machine.platform))
-                .font(largeCanvas ? .title2 : .title3)
-                .foregroundStyle(AmbientTheme.statusColor(machine.status))
-                .frame(width: 30)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 7) {
-                    Text(machine.machineName)
-                        .font(largeCanvas ? .title3 : .headline)
-                    if isFocused {
-                        Image(systemName: "scope")
-                            .font(largeCanvas ? .subheadline : .caption)
-                            .foregroundStyle(AmbientTheme.green)
-                            .accessibilityLabel("Focused machine")
-                    }
-                }
-                Text("\(machine.platform) · \(secondaryState)")
-                    .font(largeCanvas ? .subheadline : .caption)
-                    .foregroundStyle(AmbientTheme.statusColor(
-                        machine.status == "live" ? machine.loadVisualState.state : machine.status
-                    ))
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 5) {
-                Text(MetricFormat.tps(machine.oneMinute.tps))
-                    .font((largeCanvas ? Font.title3 : .headline).monospacedDigit())
-                Text("TPS")
-                    .font(largeCanvas ? .caption : .caption2)
-                    .foregroundStyle(AmbientTheme.muted)
-            }
+        if machine.isAwaitingInput {
+            return "WAIT"
         }
-        .padding(.vertical, largeCanvas ? 10 : 6)
-    }
-
-    private var secondaryState: String {
-        machine.status == "live"
+        return machine.status == "live"
             ? LoadStatePalette.label(for: machine.loadVisualState.state)
             : machine.status.uppercased()
     }
 }
 
-private struct MachineDetailView: View {
+struct MachineDetailView: View {
     let machine: MachineStatus
-    let focus: () -> Void
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
-    private var largeCanvas: Bool { horizontalSizeClass == .regular }
+    let serverURL: URL?
+    let onFocus: () -> Void
+    let onOpenPet: () -> Void
+    @Environment(\.cockpitTheme) private var palette
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 OpsPanel {
                     HStack {
-                        VStack(alignment: .leading, spacing: 7) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(machine.machineName)
+                                .font(.title3.weight(.bold))
+                                .foregroundStyle(palette.text)
+                                .lineLimit(1)
                             Text(machine.platform.uppercased())
-                                .font((largeCanvas ? Font.subheadline : .caption).weight(.semibold))
-                                .foregroundStyle(AmbientTheme.muted)
-                            Text(LoadStatePalette.label(for: machine.loadVisualState.state))
-                                .font(.system(size: largeCanvas ? 48 : 38, weight: .semibold, design: .rounded))
-                                .foregroundStyle(AmbientTheme.statusColor(machine.loadVisualState.state))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.muted)
+                            Text(machine.isAwaitingInput ? String(localized: "Needs input").uppercased() : LoadStatePalette.label(for: machine.loadVisualState.state))
+                                .font(.system(.largeTitle, design: .rounded, weight: .semibold))
+                                .foregroundStyle(palette.statusColor(machine.isAwaitingInput ? "waiting" : machine.loadVisualState.state))
+                                .minimumScaleFactor(0.65)
+                                .lineLimit(1)
                         }
                         Spacer()
-                        StatusPill(status: machine.status)
+                        StatusPill(status: machine.isAwaitingInput ? "waiting" : machine.status)
                     }
-                    Button("Use for Display", systemImage: "scope", action: focus)
+                    HStack(spacing: 8) {
+                        Button(action: onFocus) {
+                            Label {
+                                Text("Use for Display")
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                            } icon: {
+                                Image(systemName: "scope")
+                            }
+                        }
                         .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                        Button(action: onOpenPet) {
+                            Label {
+                                Text("Open Pet Stage")
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                            } icon: {
+                                Image(systemName: "bird")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
                 }
 
                 OpsPanel("Current work") {
                     metricGrid
+                }
+
+                if let harnesses = machine.harnesses, !harnesses.isEmpty {
+                    OpsPanel("Engines") {
+                        VStack(spacing: 8) {
+                            ForEach(harnesses.keys.sorted(), id: \.self) { key in
+                                if let entry = harnesses[key] {
+                                    HStack {
+                                        Text(HarnessShortCode.displayLabel(for: key))
+                                            .font(.caption.weight(.bold).monospaced())
+                                            .foregroundStyle(palette.id.harnessColor(for: key))
+                                        Spacer()
+                                        Text("\(MetricFormat.tps(entry.effectiveTps)) TPS")
+                                            .font(.caption.monospacedDigit().weight(.semibold))
+                                            .foregroundStyle(palette.text)
+                                        Text("×\(Int((entry.activeSessions ?? 0).rounded()))")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(palette.muted)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if machine.pet != nil {
+                    OpsPanel("Companion") {
+                        PetStageView(
+                            machine: machine,
+                            serverURL: serverURL,
+                            paused: false,
+                            allowPatrol: false,
+                            showChrome: false
+                        )
+                        .frame(height: 190)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
                 }
 
                 if machine.cpuPercent == nil {
@@ -274,26 +346,26 @@ private struct MachineDetailView: View {
                         "CPU telemetry is not reported by this host. OPL Fleet Cockpit keeps it unknown instead of treating it as zero.",
                         systemImage: "info.circle"
                     )
-                    .font(largeCanvas ? .body : .footnote)
-                    .foregroundStyle(AmbientTheme.muted)
+                    .font(.footnote)
+                    .foregroundStyle(palette.muted)
                     .padding(12)
                 }
             }
             .padding(16)
         }
-        .background(AmbientTheme.background)
+        .background(palette.background)
         .navigationTitle(machine.machineName)
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private var metricGrid: some View {
-        Grid(horizontalSpacing: 12, verticalSpacing: 16) {
+        Grid(horizontalSpacing: 12, verticalSpacing: 14) {
             GridRow {
                 MetricValue(
                     label: "1 minute",
                     value: MetricFormat.tps(machine.oneMinute.tps),
                     unit: "TPS",
-                    color: AmbientTheme.green
+                    color: palette.primary
                 )
                 MetricValue(
                     label: "5 minute",
@@ -301,7 +373,7 @@ private struct MachineDetailView: View {
                     unit: "TPS"
                 )
             }
-            Divider().gridCellColumns(2)
+            Divider().overlay(palette.line).gridCellColumns(2)
             GridRow {
                 MetricValue(
                     label: "Active",
@@ -314,7 +386,7 @@ private struct MachineDetailView: View {
                     unit: machine.cpuPercent == nil ? nil : "host"
                 )
             }
-            Divider().gridCellColumns(2)
+            Divider().overlay(palette.line).gridCellColumns(2)
             GridRow {
                 MetricValue(
                     label: "Memory",

@@ -10,34 +10,60 @@ enum AppConnectionState: Equatable {
     case error(String)
 }
 
-enum DisplayMode: String, CaseIterable, Identifiable {
-    case overview
-    case network
-    case load
+enum AppTabSection: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case home
+    case machines
+    case display
+    case settings
+
+    var id: String { rawValue }
+}
+
+enum DisplayMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case vibe
     case pet
+    case matrix
+    case pulse
+    case chrono
+
+    static let load: DisplayMode = .vibe
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .overview: "Overview"
-        case .network: "Network"
-        case .load: "Load"
+        case .vibe: "Vibe"
         case .pet: "Pet"
+        case .matrix: "Matrix"
+        case .pulse: "Pulse"
+        case .chrono: "Chrono"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .overview: "rectangle.3.group"
-        case .network: "network"
-        case .load: "waveform.path.ecg.rectangle"
+        case .vibe: "waveform.path.ecg.rectangle"
         case .pet: "bird"
+        case .matrix: "terminal"
+        case .pulse: "waveform"
+        case .chrono: "clock"
+        }
+    }
+
+    static func fromStored(_ raw: String?) -> DisplayMode? {
+        guard let raw else { return nil }
+        switch raw.lowercased() {
+        case "vibe", "load": return .vibe
+        case "pet": return .pet
+        case "matrix": return .matrix
+        case "pulse", "network", "overview": return .pulse
+        case "chrono": return .chrono
+        default: return DisplayMode(rawValue: raw)
         }
     }
 }
 
-enum DisplayScope: String, CaseIterable, Identifiable {
+enum DisplayScope: String, CaseIterable, Identifiable, Codable, Sendable {
     case fleet
     case host
 
@@ -54,6 +80,22 @@ enum DisplayScope: String, CaseIterable, Identifiable {
         switch self {
         case .fleet: "network"
         case .host: "desktopcomputer"
+        }
+    }
+}
+
+enum MatrixViewMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case auto
+    case wall
+    case radar
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: "AUTO"
+        case .wall: "WALL"
+        case .radar: "RADAR"
         }
     }
 }
@@ -128,7 +170,6 @@ enum LoadHistorySeries {
                 .suffix(maximumPointCount)
         )
     }
-
 }
 
 struct FleetLoadNode: Identifiable, Hashable {
@@ -141,6 +182,8 @@ struct FleetLoadNode: Identifiable, Hashable {
     let cpuPercent: Double?
     let intensity: Double
     let travelMs: Double
+    var petState: String? = nil
+    var harnesses: [String: HarnessMetrics]? = nil
 
     var isWorking: Bool { status == "live" && (tps > 0 || sessions > 0) }
     var isPressured: Bool { status == "live" && (cpuPercent ?? 0) >= 82 }
@@ -270,7 +313,9 @@ struct FleetLoadPresentation: Hashable {
                         : 0,
                     travelMs: hasWork
                         ? (3_200 - tpsIntensity * 2_400).clamped(to: 800...3_200)
-                        : 4_800
+                        : 4_800,
+                    petState: machine.pet?.state,
+                    harnesses: machine.harnesses
                 )
             }
     }
@@ -285,6 +330,57 @@ struct FleetLoadPresentation: Hashable {
     }
 }
 
+struct LaunchOverrides: Equatable, Sendable {
+    var forceDemoMode: Bool? = nil
+    var theme: CockpitThemeID? = nil
+    var vibeSkin: VibeSkin? = nil
+    var initialTab: AppTabSection? = nil
+    var displayMode: DisplayMode? = nil
+    var displayScope: DisplayScope? = nil
+    var matrixMode: MatrixViewMode? = nil
+    var machineID: String? = nil
+    var disableAnimations: Bool = false
+
+    static func from(arguments: [String] = ProcessInfo.processInfo.arguments) -> LaunchOverrides {
+        var result = LaunchOverrides()
+        func value(after flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag),
+                  arguments.index(after: index) < arguments.endIndex else {
+                return nil
+            }
+            return arguments[arguments.index(after: index)]
+        }
+        if let rawDemo = value(after: "-OPLDemoMode") {
+            result.forceDemoMode = rawDemo == "1" || rawDemo.lowercased() == "true"
+        }
+        if let rawTheme = value(after: "-OPLTheme") {
+            result.theme = CockpitThemeID(rawValue: rawTheme.lowercased())
+        }
+        if let rawSkin = value(after: "-OPLVibeSkin") {
+            result.vibeSkin = VibeSkin(rawValue: rawSkin.lowercased())
+        }
+        if let rawTab = value(after: "-OPLTab") {
+            result.initialTab = AppTabSection(rawValue: rawTab.lowercased())
+        }
+        if let rawDisplay = value(after: "-OPLDisplayMode") {
+            result.displayMode = DisplayMode.fromStored(rawDisplay)
+        }
+        if let rawScope = value(after: "-OPLDisplayScope") {
+            result.displayScope = DisplayScope(rawValue: rawScope.lowercased())
+        }
+        if let rawMatrix = value(after: "-OPLMatrixMode") {
+            result.matrixMode = MatrixViewMode(rawValue: rawMatrix.lowercased())
+        }
+        if let rawMachine = value(after: "-OPLMachine") {
+            result.machineID = rawMachine
+        }
+        if let rawAnim = value(after: "-OPLDisableAnimations") {
+            result.disableAnimations = rawAnim == "1" || rawAnim.lowercased() == "true"
+        }
+        return result
+    }
+}
+
 @MainActor
 @Observable
 final class OPLFleetCockpitStore {
@@ -294,39 +390,88 @@ final class OPLFleetCockpitStore {
         static let selectedMachineID = "opl-fleet-cockpit.selected-machine"
         static let selectedSourceID = "opl-fleet-cockpit.selected-source"
         static let displayScope = "opl-fleet-cockpit.display-scope"
+        static let themeID = "opl-fleet-cockpit.theme"
+        static let vibeSkin = "opl-fleet-cockpit.vibe-skin"
+        static let displayMode = "opl-fleet-cockpit.display-mode"
     }
 
     var status: AmbientStatus
     var connectionState: AppConnectionState = .demo
+    var transport: TransportKind = .disconnected
+    var lastArrivalAt: Date? = nil
     var serverAddress: String
     var selectedMachineID: String?
     private var preferredDisplayScope: DisplayScope
-    var displayMode: DisplayMode = .load
+    var displayMode: DisplayMode = .vibe {
+        didSet {
+            defaults.set(displayMode.rawValue, forKey: Keys.displayMode)
+        }
+    }
+    var theme: CockpitThemeID {
+        didSet {
+            defaults.set(theme.rawValue, forKey: Keys.themeID)
+        }
+    }
+    var vibeSkin: VibeSkin {
+        didSet {
+            defaults.set(vibeSkin.rawValue, forKey: Keys.vibeSkin)
+        }
+    }
+    var matrixViewMode: MatrixViewMode = .auto
+    var liveMatrix: MatrixLiveSnapshot = .empty
+    var tickerEntries: [TickerEntry] = []
     var discoveredServers: [DiscoveredServer] = []
     var isDiscovering = false
     var loadHistory: [String: [LoadHistoryPoint]] = [:]
     var networkHistory: [NetworkHistoryPoint] = []
+    var pendingNavigationTab: AppTabSection? = nil
+    let launchOverrides: LaunchOverrides
 
     private let client = OPLFleetCockpitClient()
     private let defaults: UserDefaults
     private let discovery: DiscoveryService
     private var refreshTask: Task<Void, Never>?
+    private var sseTask: Task<Void, Never>?
+    private var sseWatchdogTask: Task<Void, Never>?
+    private var sseReconnectTask: Task<Void, Never>?
     private var automaticSelectionTask: Task<Void, Never>?
     private var startupReconnectTask: Task<Void, Never>?
+    private var activeSceneIDs: Set<UUID> = []
+    private var sseSupported = true
+    private var sseRetryCount = 0
+    private var lastTickerSignature: String = ""
     let liveActivity = LiveActivityController()
 
     init(
         defaults: UserDefaults = .standard,
         discovery: DiscoveryService? = nil,
-        automaticallyConnect: Bool = true
+        automaticallyConnect: Bool = true,
+        launchOverrides: LaunchOverrides = .from()
     ) {
         self.defaults = defaults
         self.discovery = discovery ?? DiscoveryService()
-        let initialDemo = defaults.object(forKey: Keys.demoMode) as? Bool ?? false
+        self.launchOverrides = launchOverrides
+
+        let initialTheme = launchOverrides.theme
+            ?? defaults.string(forKey: Keys.themeID).flatMap(CockpitThemeID.init(rawValue:))
+            ?? .obsidian
+        self.theme = initialTheme
+        self.vibeSkin = launchOverrides.vibeSkin
+            ?? defaults.string(forKey: Keys.vibeSkin).flatMap(VibeSkin.init(rawValue:))
+            ?? initialTheme.defaultVibeSkin
+        self.displayMode = launchOverrides.displayMode
+            ?? DisplayMode.fromStored(defaults.string(forKey: Keys.displayMode))
+            ?? .vibe
+        self.matrixViewMode = launchOverrides.matrixMode ?? .auto
+        self.pendingNavigationTab = launchOverrides.initialTab
+
+        let persistedDemo = defaults.object(forKey: Keys.demoMode) as? Bool ?? false
+        let initialDemo = launchOverrides.forceDemoMode ?? persistedDemo
         serverAddress = defaults.string(forKey: Keys.serverURL) ?? ""
-        selectedMachineID = defaults.string(forKey: Keys.selectedMachineID)
-        preferredDisplayScope = defaults.string(forKey: Keys.displayScope)
-            .flatMap(DisplayScope.init(rawValue:)) ?? .fleet
+        selectedMachineID = launchOverrides.machineID ?? defaults.string(forKey: Keys.selectedMachineID)
+        preferredDisplayScope = launchOverrides.displayScope
+            ?? defaults.string(forKey: Keys.displayScope).flatMap(DisplayScope.init(rawValue:))
+            ?? .fleet
         status = initialDemo ? DemoFixtures.status() : .unavailable()
 
         self.discovery.onChange = { [weak self] servers in
@@ -342,6 +487,12 @@ final class OPLFleetCockpitStore {
 
         if initialDemo {
             useDemoMode()
+            if let forcedMachine = launchOverrides.machineID {
+                selectedMachineID = forcedMachine
+            }
+            if let forcedScope = launchOverrides.displayScope {
+                preferredDisplayScope = forcedScope
+            }
         } else if automaticallyConnect {
             useAutomaticSourceMode()
         } else {
@@ -392,9 +543,7 @@ final class OPLFleetCockpitStore {
     }
 
     var availableDisplayModes: [DisplayMode] {
-        DisplayMode.allCases.filter { mode in
-            mode != .network || status.capabilities.supportsNetwork
-        }
+        DisplayMode.allCases
     }
 
     var displayNetwork: NetworkStatus {
@@ -413,13 +562,27 @@ final class OPLFleetCockpitStore {
         )
     }
 
+    func setTheme(_ nextTheme: CockpitThemeID, syncSkin: Bool = true) {
+        theme = nextTheme
+        if syncSkin {
+            vibeSkin = nextTheme.defaultVibeSkin
+        }
+    }
+
+    func cycleTheme() {
+        setTheme(theme.next(), syncSkin: true)
+    }
+
+    func cycleVibeSkin(step: Int = 1) {
+        vibeSkin = vibeSkin.next(step: step)
+    }
+
     func useDemoMode() {
-        refreshTask?.cancel()
-        automaticSelectionTask?.cancel()
-        startupReconnectTask?.cancel()
+        stopLiveStreams()
         discovery.stop()
         isDiscovering = false
         status = DemoFixtures.status()
+        liveMatrix = DemoFixtures.matrixLiveSnapshot()
         networkHistory = []
         loadHistory = Dictionary(uniqueKeysWithValues: status.machines.map { machine in
             let points = (0..<60).map { index in
@@ -433,6 +596,9 @@ final class OPLFleetCockpitStore {
             return (machine.machineId, points)
         })
         connectionState = .demo
+        transport = .demo
+        lastArrivalAt = .now
+        appendDemoTicker()
         persistSelection()
         defaults.set(true, forKey: Keys.demoMode)
         SharedSnapshotStore.saveSourceURL(nil)
@@ -440,17 +606,20 @@ final class OPLFleetCockpitStore {
     }
 
     func useLiveMode() {
-        refreshTask?.cancel()
-        automaticSelectionTask?.cancel()
-        startupReconnectTask?.cancel()
+        stopLiveStreams()
         discovery.stop()
         isDiscovering = false
         if status.demo {
             status = .unavailable()
+            liveMatrix = .empty
             loadHistory = [:]
             networkHistory = []
+            tickerEntries = []
         }
         connectionState = .disconnected
+        transport = .disconnected
+        sseSupported = true
+        sseRetryCount = 0
         defaults.set(false, forKey: Keys.demoMode)
     }
 
@@ -474,7 +643,7 @@ final class OPLFleetCockpitStore {
         defaults.set(serverAddress, forKey: Keys.serverURL)
         do {
             try await fetch(serverURL)
-            scheduleRefresh(serverURL)
+            startLiveStream(serverURL)
         } catch {
             connectionState = .error(error.localizedDescription)
         }
@@ -487,6 +656,9 @@ final class OPLFleetCockpitStore {
         }
         do {
             try await fetch(serverURL)
+            if sseSupported, sseTask == nil {
+                startSSE(serverURL)
+            }
         } catch {
             connectionState = .stale
         }
@@ -523,12 +695,27 @@ final class OPLFleetCockpitStore {
         SharedSnapshotStore.save(status, focusedMachineID: selectedMachine?.machineId)
     }
 
+    func sceneActivated(id: UUID) {
+        let wasInactive = activeSceneIDs.isEmpty
+        activeSceneIDs.insert(id)
+        if wasInactive {
+            scenePhaseChanged(isActive: true)
+        }
+    }
+
+    func sceneDeactivated(id: UUID) {
+        activeSceneIDs.remove(id)
+        if activeSceneIDs.isEmpty {
+            scenePhaseChanged(isActive: false)
+        }
+    }
+
     func scenePhaseChanged(isActive: Bool) {
         if !isActive {
-            refreshTask?.cancel()
+            stopLiveStreams()
         } else if !isDemoMode,
                   let serverURL = OPLFleetCockpitClient.normalizedServerURL(serverAddress) {
-            scheduleRefresh(serverURL)
+            startLiveStream(serverURL)
         } else if !isDemoMode, !isDiscovering {
             startDiscovery()
         }
@@ -538,38 +725,162 @@ final class OPLFleetCockpitStore {
         }
     }
 
+    private func stopLiveStreams() {
+        refreshTask?.cancel()
+        refreshTask = nil
+        sseTask?.cancel()
+        sseTask = nil
+        sseWatchdogTask?.cancel()
+        sseWatchdogTask = nil
+        sseReconnectTask?.cancel()
+        sseReconnectTask = nil
+        automaticSelectionTask?.cancel()
+        startupReconnectTask?.cancel()
+    }
+
+    private func startLiveStream(_ serverURL: URL) {
+        sseSupported = status.capabilities.eventsStream ?? true
+        if sseSupported {
+            startSSE(serverURL)
+            scheduleRefresh(serverURL, initialDelaySeconds: 0.45)
+        } else {
+            scheduleRefresh(serverURL, initialDelaySeconds: 0.1)
+        }
+    }
+
+    private func startSSE(_ serverURL: URL) {
+        sseTask?.cancel()
+        sseReconnectTask?.cancel()
+        armWatchdog(serverURL: serverURL)
+
+        sseTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                for try await event in self.client.streamEvents(from: serverURL) {
+                    guard !Task.isCancelled else { return }
+                    self.armWatchdog(serverURL: serverURL)
+                    switch event {
+                    case .connected:
+                        self.sseRetryCount = 0
+                        self.transport = .sse
+                        self.refreshTask?.cancel()
+                        self.refreshTask = nil
+                    case .status(let snapshot):
+                        self.applyStatusSnapshot(snapshot, sourceURL: serverURL, transport: .sse)
+                    case .matrix(let matrix):
+                        self.liveMatrix = matrix
+                        self.lastArrivalAt = .now
+                    case .ping:
+                        self.transport = .sse
+                    }
+                }
+                if !Task.isCancelled {
+                    self.handleSSEDisconnect(serverURL: serverURL, error: nil)
+                }
+            } catch is CancellationError {
+                return
+            } catch let error as OPLFleetCockpitClientError {
+                if case .sseUnsupported = error {
+                    self.sseSupported = false
+                    self.sseWatchdogTask?.cancel()
+                    self.sseTask = nil
+                    self.transport = .poll
+                    self.scheduleRefresh(serverURL, initialDelaySeconds: 0.1)
+                    return
+                }
+                self.handleSSEDisconnect(serverURL: serverURL, error: error)
+            } catch {
+                self.handleSSEDisconnect(serverURL: serverURL, error: error)
+            }
+        }
+    }
+
+    private func armWatchdog(serverURL: URL) {
+        sseWatchdogTask?.cancel()
+        sseWatchdogTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(40))
+            guard !Task.isCancelled, let self else { return }
+            self.handleSSEDisconnect(serverURL: serverURL, error: OPLFleetCockpitClientError.sseWatchdogTimeout)
+        }
+    }
+
+    private func handleSSEDisconnect(serverURL: URL, error: Error?) {
+        sseWatchdogTask?.cancel()
+        sseWatchdogTask = nil
+        sseTask?.cancel()
+        sseTask = nil
+        guard !isDemoMode else { return }
+
+        transport = .poll
+        if let lastArrivalAt, Date.now.timeIntervalSince(lastArrivalAt) <= 5 {
+            connectionState = .live
+        } else if !status.machines.isEmpty {
+            connectionState = .stale
+        } else if let error {
+            connectionState = .error(error.localizedDescription)
+        }
+
+        scheduleRefresh(serverURL, initialDelaySeconds: 0.25)
+
+        guard sseSupported, sseReconnectTask == nil else { return }
+        let delaySeconds = sseRetryCount == 0 ? 5 : 12
+        sseRetryCount += 1
+        sseReconnectTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delaySeconds))
+            guard !Task.isCancelled, let self, !self.isDemoMode, self.sseSupported else { return }
+            self.sseReconnectTask = nil
+            self.startSSE(serverURL)
+        }
+    }
+
     private func fetch(_ serverURL: URL) async throws {
         let fetched = try await client.fetchStatus(from: serverURL)
+        applyStatusSnapshot(fetched, sourceURL: serverURL, transport: sseTask != nil ? .sse : .poll)
+        if fetched.capabilities.matrixLiveStream ?? true {
+            if let matrix = await client.fetchMatrixLive(from: serverURL) {
+                liveMatrix = matrix
+            }
+        }
+    }
+
+    private func applyStatusSnapshot(_ fetched: AmbientStatus, sourceURL: URL, transport nextTransport: TransportKind) {
+        let previous = status
         status = fetched
         recordHistory(fetched)
-        if displayMode == .network, !fetched.capabilities.supportsNetwork {
-            displayMode = .load
-        }
+        recordTickerDiff(previous: previous, current: fetched)
         if let selectedMachineID,
            !fetched.machines.contains(where: { $0.machineId == selectedMachineID }) {
             self.selectedMachineID = nil
         }
         connectionState = fetched.overallStatus == "live" ? .live : .stale
+        transport = nextTransport
+        lastArrivalAt = .now
         persistSelection()
         SharedSnapshotStore.save(fetched, focusedMachineID: selectedMachine?.machineId)
-        SharedSnapshotStore.saveSourceURL(serverURL)
+        SharedSnapshotStore.saveSourceURL(sourceURL)
         if let selectedMachine {
             Task { await liveActivity.update(status: fetched, machine: selectedMachine) }
         }
     }
 
-    private func scheduleRefresh(_ serverURL: URL) {
+    private func scheduleRefresh(_ serverURL: URL, initialDelaySeconds: Double = 3) {
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in
+            if initialDelaySeconds > 0 {
+                try? await Task.sleep(for: .seconds(initialDelaySeconds))
+            }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                guard !Task.isCancelled else { return }
                 guard let self else { return }
+                if self.sseTask != nil && self.transport == .sse {
+                    return
+                }
                 do {
                     try await self.fetch(serverURL)
                 } catch {
                     self.connectionState = .stale
                 }
+                let active = (self.status.fleet?.oneMinuteTps ?? self.status.codex.oneMinuteTps) > 0
+                try? await Task.sleep(for: .seconds(active ? 2.5 : 4.0))
             }
         }
     }
@@ -608,7 +919,7 @@ final class OPLFleetCockpitStore {
             try Task.checkCancellation()
             try await fetch(serverURL)
             try Task.checkCancellation()
-            scheduleRefresh(serverURL)
+            startLiveStream(serverURL)
         } catch is CancellationError {
             return
         } catch {
@@ -651,12 +962,67 @@ final class OPLFleetCockpitStore {
         )
     }
 
+    private func recordTickerDiff(previous: AmbientStatus, current: AmbientStatus) {
+        if let waiting = current.waitingMachine {
+            let sig = "wait:\(waiting.machineId)"
+            if sig != lastTickerSignature {
+                lastTickerSignature = sig
+                appendTicker(id: sig, text: "\(waiting.machineName.uppercased()) NEEDS INPUT", tone: "warn")
+                return
+            }
+        }
+        if let constrained = current.machines.first(where: { $0.status == "live" && $0.loadVisualState.state == "constrained" }) {
+            let sig = "cpu:\(constrained.machineId):\(Int((constrained.cpuPercent ?? 0).rounded()))"
+            if sig != lastTickerSignature {
+                lastTickerSignature = sig
+                appendTicker(
+                    id: sig,
+                    text: "\(constrained.machineName.uppercased()) CPU \(MetricFormat.percent(constrained.cpuPercent)) · \(MetricFormat.tps(constrained.oneMinute.tps)) TPS",
+                    tone: "danger"
+                )
+                return
+            }
+        }
+        let delta = current.codex.oneMinuteTps - previous.codex.oneMinuteTps
+        if abs(delta) >= 500 || tickerEntries.isEmpty {
+            let tpsText = MetricFormat.tps(current.codex.oneMinuteTps)
+            let text = "\(Int(current.codex.liveMachineCount))/\(Int(current.codex.machineCount)) NODES · \(tpsText) TOK/S · \(Int(current.codex.cachePercent.rounded()))% CACHE"
+            let sig = "tps:\(tpsText)"
+            if sig != lastTickerSignature {
+                lastTickerSignature = sig
+                appendTicker(id: sig, text: text, tone: "primary")
+            }
+        }
+    }
+
+    private func appendDemoTicker() {
+        tickerEntries = [
+            TickerEntry(
+                id: "demo-1",
+                text: "3/4 NODES ONLINE · 100,840 TOK/S · 83% CACHE",
+                tone: "primary",
+                timestamp: .now
+            ),
+            TickerEntry(
+                id: "demo-2",
+                text: "STUDIO CONSTRAINED 94% CPU · AGY + CDX + BEE",
+                tone: "warn",
+                timestamp: .now.addingTimeInterval(-6)
+            ),
+        ]
+    }
+
+    private func appendTicker(id: String, text: String, tone: String) {
+        let entry = TickerEntry(id: id, text: text, tone: tone, timestamp: .now)
+        tickerEntries = ([entry] + tickerEntries).prefix(8).map { $0 }
+    }
+
     private func consumePendingRoute() {
         guard let defaults = UserDefaults(suiteName: SharedSnapshotStore.appGroup),
               defaults.string(forKey: "pending-route") == "load" else {
             return
         }
         defaults.removeObject(forKey: "pending-route")
-        displayMode = .load
+        displayMode = .vibe
     }
 }

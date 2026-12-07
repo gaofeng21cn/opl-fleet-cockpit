@@ -3,32 +3,69 @@ import SwiftUI
 
 struct HomeView: View {
     @Bindable var store: OPLFleetCockpitStore
-    let openDisplay: () -> Void
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    let openDisplay: (DisplayMode) -> Void
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.cockpitTheme) private var palette
+    @ScaledMetric(relativeTo: .largeTitle) private var heroMetricSize: CGFloat = 38
 
     private var largeCanvas: Bool { horizontalSizeClass == .regular }
 
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
-                if proxy.size.width > proxy.size.height {
-                    landscapeDashboard(size: proxy.size)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 12) {
+                let width = proxy.size.width
+                let isAX = dynamicTypeSize.isAccessibilitySize
+                let isWide = width >= 900 && !isAX
+                let isMedium = width >= 560 && !isAX
+
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        if isWide {
+                            HStack(alignment: .top, spacing: 12) {
+                                attentionPanel
+                                    .frame(maxWidth: .infinity)
+                                quickStagesAndThemesPanel(compact: false)
+                                    .frame(width: min(380, width * 0.36))
+                            }
+                            HStack(alignment: .top, spacing: 12) {
+                                codexMetrics
+                                    .frame(maxWidth: .infinity)
+                                if store.status.capabilities.supportsNetwork {
+                                    networkPanel
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
+                        } else if isMedium {
                             attentionPanel
-                            overviewMetrics(width: proxy.size.width)
-                            machineSummary
+                            quickStagesAndThemesPanel(compact: true)
+                            HStack(alignment: .top, spacing: 12) {
+                                codexMetrics
+                                    .frame(maxWidth: .infinity)
+                                if store.status.capabilities.supportsNetwork {
+                                    networkPanel
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
+                        } else {
+                            attentionPanel
+                            quickStagesAndThemesPanel(compact: true)
+                            codexMetrics
+                            if store.status.capabilities.supportsNetwork {
+                                networkPanel
+                            }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 20)
+
+                        machineSummary(width: width, isAX: isAX)
                     }
-                    .refreshable { await store.refresh() }
+                    .padding(.horizontal, largeCanvas ? 20 : 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
                 }
+                .refreshable { await store.refresh() }
             }
-            .background(AmbientTheme.background)
+            .background(palette.background)
             .navigationTitle(store.status.site.name)
             .navigationBarTitleDisplayMode(verticalSizeClass == .compact ? .inline : .large)
             .toolbar {
@@ -38,8 +75,8 @@ struct HomeView: View {
                             ToolbarStatusLabel(status: "waiting", label: String(localized: "Needs input"))
                         }
                         Text(largeCanvas ? store.providerLabel : compactProviderLabel)
-                            .font((largeCanvas ? Font.caption : .caption2).weight(.semibold))
-                            .foregroundStyle(AmbientTheme.muted)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.muted)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                         connectionLabel
@@ -49,263 +86,72 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder
-    private func overviewMetrics(width: CGFloat) -> some View {
-        if store.status.capabilities.supportsNetwork {
-            if largeCanvas && width >= 560 && !dynamicTypeSize.isAccessibilitySize {
-                HStack(alignment: .top, spacing: 12) {
-                    codexMetrics
-                    networkPanel
-                }
-            } else {
-                codexMetrics
-                networkPanel
-            }
-        } else {
-            codexMetrics
-        }
-    }
-
-    @ViewBuilder
-    private func landscapeDashboard(size: CGSize) -> some View {
-        if largeCanvas {
-            tabletLandscapeDashboard(size: size)
-        } else {
-            compactLandscapeDashboard
-        }
-    }
-
-    private func tabletLandscapeDashboard(size: CGSize) -> some View {
-        let contentWidth = max(0, size.width - 30)
-        return VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                landscapeAttention
-                    .frame(width: contentWidth * 0.34)
-                landscapeCodex
-            }
-            HStack(spacing: 10) {
-                if store.status.capabilities.supportsNetwork {
-                    landscapeNetwork
-                        .frame(width: contentWidth * 0.57)
-                }
-                landscapeMachines
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-    }
-
-    private var compactLandscapeDashboard: some View {
-        HStack(spacing: 8) {
-            VStack(spacing: 8) {
-                landscapeAttention
-                landscapeCodex
-            }
-            VStack(spacing: 8) {
-                if store.status.capabilities.supportsNetwork {
-                    landscapeNetwork
-                }
-                landscapeMachines
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-    }
-
-    private var landscapeAttention: some View {
-        let visual = attentionVisual
-        let waitingHost = activeWaitingHost
-        return Button(action: openDisplay) {
-            LandscapeHomePanel(large: largeCanvas) {
-                HStack(alignment: .top, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(attentionTitle)
-                                .font((largeCanvas ? Font.subheadline : .caption).weight(.semibold))
-                                .foregroundStyle(.primary)
+    private func quickStagesAndThemesPanel(compact: Bool) -> some View {
+        OpsPanel("Cockpit Stages & Theme") {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: compact ? 96 : 108, maximum: 150), spacing: 8)],
+                spacing: 8
+            ) {
+                ForEach(DisplayMode.allCases) { mode in
+                    Button {
+                        openDisplay(mode)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: mode.systemImage)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.primary)
+                            Text(LocalizedStringKey(mode.label))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.text)
                                 .lineLimit(1)
-                            if waitingHost != nil {
-                                StatusPill(status: "waiting", label: String(localized: "Needs input"))
-                            }
+                                .minimumScaleFactor(0.78)
                         }
-                        Text(visual.map { LoadStatePalette.label(for: $0.state) } ?? "NO DATA")
-                            .font(.system(size: largeCanvas ? 46 : 28, weight: .semibold, design: .rounded))
-                            .foregroundStyle(AmbientTheme.statusColor(waitingHost != nil ? "waiting" : (visual?.state ?? "error")))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        Text(attentionDescription)
-                            .font(largeCanvas ? .subheadline : .caption2)
-                            .foregroundStyle(waitingHost != nil ? AmbientTheme.amber : AmbientTheme.muted)
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "arrow.up.right")
-                        .font((largeCanvas ? Font.headline : .caption).weight(.semibold))
-                        .foregroundStyle(AmbientTheme.muted)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(attentionAccessibilityLabel)
-    }
-
-    private var landscapeCodex: some View {
-        let headerTitle = activeHarnessLine.map { "Codex activity · \($0)" } ?? "Codex activity"
-        return LandscapeHomePanel(headerTitle, large: largeCanvas) {
-            HStack(alignment: .top, spacing: 8) {
-                landscapeMetric(
-                    "1 MIN",
-                    MetricFormat.tps(store.status.codex.oneMinuteTps),
-                    "TPS",
-                    AmbientTheme.green
-                )
-                landscapeMetric(
-                    "ACTIVE",
-                    MetricFormat.integer(store.status.codex.activeSessions),
-                    "SESSIONS"
-                )
-                landscapeMetric(
-                    "CPU",
-                    MetricFormat.percent(store.status.codex.cpuPercent),
-                    store.status.codex.cpuPercent == nil ? nil : "HOST AVG",
-                    cpuColor(store.status.codex.cpuPercent)
-                )
-                if let totalTokens = store.status.daily?.totalTokens, totalTokens > 0 {
-                    landscapeMetric(
-                        String(localized: "Today").uppercased(),
-                        MetricFormat.compactTokens(totalTokens),
-                        "TOKENS",
-                        AmbientTheme.blue
-                    )
-                } else {
-                    landscapeMetric(
-                        "MACHINES",
-                        "\(Int(store.status.codex.liveMachineCount))/\(Int(store.status.codex.machineCount))",
-                        "LIVE"
-                    )
-                }
-            }
-        }
-    }
-
-    private var landscapeNetwork: some View {
-        let network = store.displayNetwork
-        return LandscapeHomePanel("Network", large: largeCanvas) {
-            HStack(alignment: .top, spacing: 20) {
-                landscapeMetric(
-                    "DOWNLOAD",
-                    MetricFormat.decimal(network.downloadMbps),
-                    "MBPS",
-                    AmbientTheme.blue
-                )
-                landscapeMetric(
-                    "UPLOAD",
-                    MetricFormat.decimal(network.uploadMbps),
-                    "MBPS",
-                    AmbientTheme.purple
-                )
-                NetworkMiniChart(points: network.history)
-                    .frame(maxWidth: .infinity, maxHeight: largeCanvas ? .infinity : 44)
-            }
-        }
-    }
-
-    private var landscapeMachines: some View {
-        LandscapeHomePanel(store.isFleet ? "Machines" : "Machine", large: largeCanvas) {
-            if largeCanvas {
-                VStack(spacing: 0) {
-                    ForEach(Array(store.status.machines.prefix(4).enumerated()), id: \.element.id) { index, machine in
-                        if index > 0 { Divider() }
-                        HStack(spacing: 10) {
-                            Image(systemName: machineIcon(machine.platform))
-                                .font(.title3)
-                                .foregroundStyle(AmbientTheme.statusColor(machine.isAwaitingInput ? "waiting" : machine.status))
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(machine.machineName)
-                                    .font(.body.weight(.semibold))
-                                    .lineLimit(1)
-                                HStack(spacing: 6) {
-                                    Text(machine.isAwaitingInput ? String(localized: "Needs input").uppercased() : LoadStatePalette.label(for: machine.loadVisualState.state))
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(AmbientTheme.statusColor(machine.isAwaitingInput ? "waiting" : machine.loadVisualState.state))
-                                    if let summary = machine.harnessSummary {
-                                        Text(summary)
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(AmbientTheme.muted)
-                                            .lineLimit(1)
-                                    }
-                                }
-                            }
-                            Spacer(minLength: 6)
-                            Text("\(MetricFormat.tps(machine.oneMinute.tps)) TPS")
-                                .font(.subheadline.monospacedDigit())
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 8)
-                    }
-                }
-            } else {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 8),
-                        GridItem(.flexible(), spacing: 8),
-                    ],
-                    spacing: 7
-                ) {
-                    ForEach(store.status.machines.prefix(4)) { machine in
-                        HStack(spacing: 7) {
-                            Image(systemName: machineIcon(machine.platform))
-                                .font(.caption)
-                                .foregroundStyle(AmbientTheme.statusColor(machine.isAwaitingInput ? "waiting" : machine.status))
-                                .frame(width: 18)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(machine.machineName)
-                                    .font(.caption2.weight(.semibold))
-                                    .lineLimit(1)
-                                HStack(spacing: 4) {
-                                    Text(machine.isAwaitingInput ? "WAIT" : "\(MetricFormat.tps(machine.oneMinute.tps)) TPS")
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(machine.isAwaitingInput ? AmbientTheme.amber : AmbientTheme.muted)
-                                    Circle()
-                                        .fill(AmbientTheme.statusColor(machine.isAwaitingInput ? "waiting" : machine.loadVisualState.state))
-                                        .frame(width: 5, height: 5)
-                                }
-                            }
-                            Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity)
+                        .background(palette.elevated)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 7)
+                                .stroke(store.displayMode == mode ? palette.primary.opacity(0.6) : palette.line)
                         }
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
                     }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider().overlay(palette.line)
+
+            HStack(spacing: 6) {
+                ForEach(CockpitThemeID.allCases) { themeID in
+                    let isSelected = store.theme == themeID
+                    Button {
+                        store.setTheme(themeID, syncSkin: true)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(themeID.palette.primary)
+                                .frame(width: 7, height: 7)
+                            Text(themeID.label)
+                                .font(.caption2.weight(.bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .foregroundStyle(isSelected ? themeID.palette.background : palette.text)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity)
+                        .background(isSelected ? themeID.palette.primary : palette.elevated)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 6)
+                                .stroke(isSelected ? themeID.palette.primary : palette.line)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
-    }
-
-    private func landscapeMetric(
-        _ label: String,
-        _ value: String,
-        _ unit: String?,
-        _ color: Color = .primary
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(.system(size: largeCanvas ? 13 : 9, weight: .semibold))
-                .foregroundStyle(AmbientTheme.muted)
-                .lineLimit(1)
-            Text(value)
-                .font(.system(size: largeCanvas ? 32 : 20, weight: .semibold, design: .rounded))
-                .foregroundStyle(color)
-                .contentTransition(.numericText())
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-            if let unit {
-                Text(unit)
-                    .font(.system(size: largeCanvas ? 12 : 8, weight: .medium))
-                    .foregroundStyle(AmbientTheme.muted)
-                    .lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var connectionLabel: some View {
@@ -318,7 +164,7 @@ struct HomeView: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .live:
-                ToolbarStatusLabel(status: "live")
+                ToolbarStatusLabel(status: "live", label: store.transport.badgeLabel)
             case .stale:
                 ToolbarStatusLabel(status: "stale")
             case .error:
@@ -330,17 +176,19 @@ struct HomeView: View {
     private struct ToolbarStatusLabel: View {
         let status: String
         var label: String? = nil
+        @Environment(\.cockpitTheme) private var palette
 
         var body: some View {
+            let color = palette.statusColor(status)
             HStack(spacing: 5) {
                 Circle()
-                    .fill(AmbientTheme.statusColor(status))
+                    .fill(color)
                     .frame(width: 7, height: 7)
                 Text(label ?? status.uppercased())
                     .font(.caption2.weight(.bold))
                     .lineLimit(1)
             }
-            .foregroundStyle(AmbientTheme.statusColor(status))
+            .foregroundStyle(color)
             .fixedSize(horizontal: true, vertical: false)
             .accessibilityElement(children: .combine)
         }
@@ -349,29 +197,34 @@ struct HomeView: View {
     private var attentionPanel: some View {
         let visual = attentionVisual
         let waitingHost = activeWaitingHost
-        return Button(action: openDisplay) {
+        let statusKey = waitingHost != nil ? "waiting" : (visual?.state ?? "error")
+        let accentColor = palette.statusColor(statusKey)
+
+        return Button { openDisplay(.vibe) } label: {
             OpsPanel {
                 HStack(alignment: .top, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             Text(attentionTitle)
-                                .font(largeCanvas ? .title3 : .headline)
-                                .foregroundStyle(.primary)
+                                .font(largeCanvas ? .title3.weight(.semibold) : .headline)
+                                .foregroundStyle(palette.text)
                             if waitingHost != nil {
                                 StatusPill(status: "waiting", label: String(localized: "Needs input"))
                             }
                         }
                         Text(visual.map { LoadStatePalette.label(for: $0.state) } ?? "NO DATA")
-                            .font(.system(size: largeCanvas ? 44 : 34, weight: .semibold, design: .rounded))
-                            .foregroundStyle(AmbientTheme.statusColor(waitingHost != nil ? "waiting" : (visual?.state ?? "error")))
+                            .font(.system(size: min(52, heroMetricSize), weight: .semibold, design: .rounded))
+                            .foregroundStyle(accentColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
                         Text(attentionDescription)
                             .font(largeCanvas ? .body : .subheadline)
-                            .foregroundStyle(waitingHost != nil ? AmbientTheme.amber : AmbientTheme.muted)
+                            .foregroundStyle(waitingHost != nil ? palette.warn : palette.muted)
                     }
-                    Spacer()
+                    Spacer(minLength: 6)
                     Image(systemName: "arrow.up.right")
                         .font(.headline)
-                        .foregroundStyle(AmbientTheme.muted)
+                        .foregroundStyle(palette.muted)
                 }
             }
         }
@@ -387,7 +240,7 @@ struct HomeView: View {
                         label: "1 minute",
                         value: MetricFormat.tps(store.status.codex.oneMinuteTps),
                         unit: "TPS",
-                        color: AmbientTheme.green
+                        color: palette.primary
                     )
                     MetricValue(
                         label: "Active",
@@ -395,7 +248,7 @@ struct HomeView: View {
                         unit: "sessions"
                     )
                 }
-                Divider().gridCellColumns(2)
+                Divider().overlay(palette.line).gridCellColumns(2)
                 GridRow {
                     MetricValue(
                         label: "CPU",
@@ -411,19 +264,19 @@ struct HomeView: View {
                 }
             }
             if activeHarnessLine != nil || (store.status.daily?.totalTokens ?? 0) > 0 {
-                Divider()
+                Divider().overlay(palette.line)
                 HStack(spacing: 10) {
                     if let harnessLine = activeHarnessLine {
                         Text("\(String(localized: "Engines")): \(harnessLine)")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(AmbientTheme.blue)
+                            .foregroundStyle(palette.secondary)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     if let totalTokens = store.status.daily?.totalTokens, totalTokens > 0 {
                         Text("\(String(localized: "Today")) \(MetricFormat.compactTokens(totalTokens))")
                             .font(.caption.monospacedDigit().weight(.semibold))
-                            .foregroundStyle(AmbientTheme.muted)
+                            .foregroundStyle(palette.muted)
                             .lineLimit(1)
                     }
                 }
@@ -439,14 +292,14 @@ struct HomeView: View {
                     label: "Download",
                     value: MetricFormat.decimal(network.downloadMbps),
                     unit: "Mbps",
-                    color: AmbientTheme.blue
+                    color: palette.secondary
                 )
                 Spacer()
                 MetricValue(
                     label: "Upload",
                     value: MetricFormat.decimal(network.uploadMbps),
                     unit: "Mbps",
-                    color: AmbientTheme.purple
+                    color: palette.accent
                 )
             }
             NetworkMiniChart(points: network.history)
@@ -454,30 +307,53 @@ struct HomeView: View {
         }
     }
 
-    private var machineSummary: some View {
-        OpsPanel(store.isFleet ? "Machines" : "Machine") {
-            ForEach(Array(store.status.machines.prefix(4).enumerated()), id: \.element.id) { index, machine in
-                if index > 0 { Divider() }
-                HStack(spacing: 10) {
-                    Image(systemName: machineIcon(machine.platform))
-                        .foregroundStyle(AmbientTheme.statusColor(machine.isAwaitingInput ? "waiting" : machine.status))
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(machine.machineName)
-                            .font((largeCanvas ? Font.body : .subheadline).weight(.semibold))
-                        Text(machine.harnessSummary.map { "\(machine.platform) · \($0)" } ?? machine.platform)
-                            .font(largeCanvas ? .subheadline : .caption)
-                            .foregroundStyle(AmbientTheme.muted)
-                            .lineLimit(1)
+    private func machineSummary(width: CGFloat, isAX: Bool) -> some View {
+        let minColWidth: CGFloat = isAX ? 300 : 280
+        let columns = width >= 540 && !isAX
+            ? [GridItem(.adaptive(minimum: minColWidth, maximum: 480), spacing: 10)]
+            : [GridItem(.flexible())]
+
+        return OpsPanel(store.isFleet ? "Machines" : "Machine") {
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(store.status.machines.prefix(6)) { machine in
+                    Button {
+                        store.selectMachine(machine.machineId)
+                        openDisplay(machine.pet != nil ? .pet : .vibe)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: machineIcon(machine.platform))
+                                .foregroundStyle(palette.statusColor(machine.isAwaitingInput ? "waiting" : machine.status))
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(machine.machineName)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(palette.text)
+                                    .lineLimit(1)
+                                Text(machine.harnessSummary.map { "\(machine.platform) · \($0)" } ?? machine.platform)
+                                    .font(.caption)
+                                    .foregroundStyle(palette.muted)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            Spacer(minLength: 4)
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text("\(MetricFormat.tps(machine.oneMinute.tps)) TPS")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(palette.text)
+                                    .lineLimit(1)
+                                Text(machine.isAwaitingInput ? String(localized: "Needs input").uppercased() : LoadStatePalette.label(for: machine.loadVisualState.state))
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(palette.statusColor(machine.isAwaitingInput ? "waiting" : machine.loadVisualState.state))
+                            }
+                        }
+                        .padding(10)
+                        .background(palette.elevated.opacity(0.65))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8).stroke(palette.line)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text("\(MetricFormat.tps(machine.oneMinute.tps)) TPS")
-                            .font((largeCanvas ? Font.body : .subheadline).monospacedDigit())
-                        Text(machine.isAwaitingInput ? String(localized: "Needs input").uppercased() : LoadStatePalette.label(for: machine.loadVisualState.state))
-                            .font((largeCanvas ? Font.caption : .caption2).weight(.bold))
-                            .foregroundStyle(AmbientTheme.statusColor(machine.isAwaitingInput ? "waiting" : machine.loadVisualState.state))
-                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -549,64 +425,28 @@ struct HomeView: View {
     }
 
     private func cpuColor(_ cpu: Double?) -> Color {
-        guard let cpu else { return AmbientTheme.muted }
-        if cpu >= 88 { return AmbientTheme.red }
-        if cpu >= 72 { return AmbientTheme.amber }
-        return .primary
-    }
-}
-
-private struct LandscapeHomePanel<Content: View>: View {
-    let title: String?
-    let large: Bool
-    @ViewBuilder let content: Content
-
-    init(_ title: String? = nil, large: Bool = false, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.large = large
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: large ? 10 : 7) {
-            if let title {
-                Text(title.uppercased())
-                    .font(.system(size: large ? 12 : 9, weight: .semibold))
-                    .foregroundStyle(AmbientTheme.muted)
-                    .lineLimit(1)
-            }
-            content
-                .frame(
-                    maxWidth: .infinity,
-                    maxHeight: .infinity,
-                    alignment: large ? .center : .topLeading
-                )
-        }
-        .padding(large ? 14 : 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(AmbientTheme.surface)
-        .overlay {
-            RoundedRectangle(cornerRadius: 5)
-                .stroke(AmbientTheme.line)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 5))
+        guard let cpu else { return palette.muted }
+        if cpu >= 88 { return palette.danger }
+        if cpu >= 72 { return palette.warn }
+        return palette.text
     }
 }
 
 struct NetworkMiniChart: View {
     let points: [NetworkHistoryPoint]
+    @Environment(\.cockpitTheme) private var palette
 
     var body: some View {
         VStack(spacing: 5) {
             NetworkSeriesChart(
                 points: points,
                 keyPath: \.downloadMbps,
-                color: AmbientTheme.blue
+                color: palette.secondary
             )
             NetworkSeriesChart(
                 points: points,
                 keyPath: \.uploadMbps,
-                color: AmbientTheme.purple
+                color: palette.accent
             )
         }
         .accessibilityElement(children: .combine)

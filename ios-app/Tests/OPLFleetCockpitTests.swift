@@ -2,13 +2,20 @@ import XCTest
 @testable import OPLFleetCockpit
 
 final class OPLFleetCockpitTests: XCTestCase {
-    func testCompactLandscapeDisplayReservesFloatingTabBarClearance() {
+    func testDisplayArrangementAdaptsForSquareDuoWideTabletAndAccessibilitySizes() {
         XCTAssertEqual(
-            DisplayLayoutProfile.tabBarClearance(compactLandscape: true),
-            DisplayLayoutProfile.compactLandscapeTabBarClearance
+            DisplayLayoutProfile.arrangement(for: CGSize(width: 1024, height: 768), isAccessibilitySize: false),
+            .sideBySide
         )
-        XCTAssertGreaterThan(DisplayLayoutProfile.compactLandscapeTabBarClearance, 50)
-        XCTAssertEqual(DisplayLayoutProfile.tabBarClearance(compactLandscape: false), 0)
+        // iPhone Duo unfolded is nearly square (~540x570 or 650x620 -> aspect < 1.15)
+        XCTAssertEqual(
+            DisplayLayoutProfile.arrangement(for: CGSize(width: 650, height: 620), isAccessibilitySize: false),
+            .stacked
+        )
+        XCTAssertEqual(
+            DisplayLayoutProfile.arrangement(for: CGSize(width: 1024, height: 768), isAccessibilitySize: true),
+            .stacked
+        )
     }
 
     func testTPSFormattingMatchesTheWebDisplay() {
@@ -85,8 +92,10 @@ final class OPLFleetCockpitTests: XCTestCase {
         XCTAssertTrue(bundle.localizations.contains("zh-Hans"))
         XCTAssertEqual(bundle.infoDictionary?["CFBundleDisplayName"] as? String, "OPL Cockpit")
         XCTAssertEqual(bundle.bundleIdentifier, "cn.gaofeng.oplfleetcockpit")
-        XCTAssertEqual(bundle.infoDictionary?["CFBundleShortVersionString"] as? String, "1.1.0")
-        XCTAssertEqual(bundle.infoDictionary?["CFBundleVersion"] as? String, "5")
+        XCTAssertEqual(bundle.infoDictionary?["CFBundleShortVersionString"] as? String, "2.0.0")
+        XCTAssertEqual(bundle.infoDictionary?["CFBundleVersion"] as? String, "6")
+        let sceneManifest = try XCTUnwrap(bundle.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any])
+        XCTAssertEqual(sceneManifest["UIApplicationSupportsMultipleScenes"] as? Bool, true)
         XCTAssertEqual(SharedSnapshotStore.appGroup, "group.cn.gaofeng.oplfleetcockpit")
 
         let urlTypes = try XCTUnwrap(bundle.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]])
@@ -178,6 +187,13 @@ final class OPLFleetCockpitTests: XCTestCase {
             "Nodes in motion",
             "Open Fleet load display",
             "Parallel fleet work",
+            "Vibe",
+            "Pet",
+            "Matrix",
+            "Pulse",
+            "Chrono",
+            "Appearance",
+            "Theme",
         ]
 
         for key in requiredInteractions {
@@ -194,7 +210,7 @@ final class OPLFleetCockpitTests: XCTestCase {
             widgetBundle.infoDictionary?["CFBundleDisplayName"] as? String,
             "OPL Fleet Cockpit Widgets"
         )
-        XCTAssertEqual(widgetBundle.infoDictionary?["CFBundleVersion"] as? String, "5")
+        XCTAssertEqual(widgetBundle.infoDictionary?["CFBundleVersion"] as? String, "6")
         XCTAssertEqual(widgetBundle.developmentLocalization, "en")
         XCTAssertTrue(widgetBundle.localizations.contains("zh-Hans"))
         XCTAssertNotNil(
@@ -781,7 +797,7 @@ final class OPLFleetCockpitTests: XCTestCase {
         XCTAssertEqual(direct.effectiveProvider.scope, "machine")
         XCTAssertEqual(direct.overallStatus, "live")
         XCTAssertTrue(direct.capabilities.supportsNetwork)
-        XCTAssertTrue(store.availableDisplayModes.contains(.network))
+        XCTAssertTrue(store.availableDisplayModes.contains(.pulse))
         XCTAssertEqual(store.providerLabel, "AGENT · Studio")
         XCTAssertEqual(store.displayScope, .host)
 
@@ -819,5 +835,156 @@ final class OPLFleetCockpitTests: XCTestCase {
         let content = LoadActivityAttributes.ContentState(machine: waitingMachine)
         XCTAssertEqual(content.isWaitingInput, true)
         XCTAssertEqual(content.harnessSummary, "GEM")
+    }
+
+    func testSSEParserHandlesChunkedMultilineAndNamedEvents() {
+        var parser = SSEParser()
+        let chunk1 = Data(": keepalive\nevent: status\ndata: {\"schemaVersion\":1}".utf8)
+        let chunk2 = Data("\n\nevent: matrix\ndata: {\"enabled\":true,\ndata: \"panes\":[]}\r\n\r\nevent: ping\ndata: {}\n\n".utf8)
+
+        XCTAssertTrue(parser.feed(chunk1).isEmpty)
+        let frames = parser.feed(chunk2)
+        XCTAssertEqual(frames.count, 3)
+        XCTAssertEqual(frames[0].event, "status")
+        XCTAssertEqual(frames[0].data, "{\"schemaVersion\":1}")
+        XCTAssertEqual(frames[1].event, "matrix")
+        XCTAssertEqual(frames[1].data, "{\"enabled\":true,\n\"panes\":[]}")
+        XCTAssertEqual(frames[2].event, "ping")
+    }
+
+    @MainActor
+    func testBundledPuppetRigsAndAtlasesLoadAndValidate() throws {
+        let owl = try XCTUnwrap(PuppetAssetRepository.shared.load(species: .ledgerOwl))
+        XCTAssertEqual(owl.rig.species, "ledger-owl")
+        XCTAssertEqual(owl.rig.logicalWidth, 360)
+        XCTAssertEqual(owl.rig.logicalHeight, 404)
+        XCTAssertEqual(owl.parts.count, owl.rig.parts.count)
+        XCTAssertNotNil(owl.parts["head_neutral"])
+        XCTAssertNotNil(owl.parts["ledger"])
+
+        let xunxun = try XCTUnwrap(PuppetAssetRepository.shared.load(species: .xunxun))
+        XCTAssertEqual(xunxun.rig.species, "xunxun")
+        XCTAssertEqual(xunxun.rig.logicalWidth, 360)
+        XCTAssertEqual(xunxun.rig.logicalHeight, 496)
+        XCTAssertEqual(xunxun.parts.count, xunxun.rig.parts.count)
+        XCTAssertNotNil(xunxun.parts["ear_r"])
+        XCTAssertNotNil(xunxun.parts["ribbon"])
+    }
+
+    func testPetPuppetMathAndSchmittHysteresisAndStatusBubbles() throws {
+        var machine = try XCTUnwrap(DemoFixtures.status().machines.first(where: { $0.machineId == "notebook" }))
+        let turboAct = PetActArbiter.resolveEffectiveAct(machine: machine, nowMs: 1_800_000_000_000, localHour: 14)
+        XCTAssertEqual(turboAct.act, "turbo")
+        XCTAssertEqual(turboAct.label, "TURBO")
+
+        // Waiting overrides turbo TPS
+        machine = MachineStatus(
+            machineId: machine.machineId,
+            machineName: machine.machineName,
+            platform: machine.platform,
+            generatedAt: machine.generatedAt,
+            receivedAt: machine.receivedAt,
+            reportedStatus: machine.reportedStatus,
+            error: machine.error,
+            oneMinute: machine.oneMinute,
+            fiveMinutes: machine.fiveMinutes,
+            tpsHistory: machine.tpsHistory,
+            activeSessions: machine.activeSessions,
+            cpuPercent: machine.cpuPercent,
+            memoryPercent: machine.memoryPercent,
+            pet: PetStatus(id: "xunxun", displayName: "循循", spriteVersionNumber: 2, assetHash: DemoFixtures.xunxunV3Hash, state: "waiting", stateSince: nil, assetUrl: nil),
+            status: "live",
+            ageSeconds: 0,
+            cachePercent: 80,
+            loadVisualState: machine.loadVisualState,
+            harnesses: machine.harnesses
+        )
+        let waitAct = PetActArbiter.resolveEffectiveAct(machine: machine, previousTracker: turboAct.tracker, nowMs: 1_800_000_001_000, localHour: 14)
+        XCTAssertEqual(waitAct.act, "waiting")
+        XCTAssertEqual(PetPuppetMath.resolveBundledPuppetSpecies(for: machine.pet), .xunxun)
+
+        let owlPose = PetPuppetMath.samplePose(species: .ledgerOwl, elapsedMs: 1_250, state: "running", effectiveAct: "work", tps: 2_500, allowPatrol: true)
+        XCTAssertTrue(owlPose.torsoScaleX.isFinite)
+        let xunWavePeak = stride(from: 0.0, through: 2_500.0, by: 100.0)
+            .map { PetPuppetMath.samplePose(species: .xunxun, elapsedMs: $0, state: "waiting", effectiveAct: "waiting", tps: 0).armRRot }
+            .max() ?? 0
+        XCTAssertGreaterThan(xunWavePeak, 1.4)
+        let xunStaticWait = PetPuppetMath.samplePose(species: .xunxun, elapsedMs: 0, state: "waiting", effectiveAct: "waiting", tps: 0, reduceMotion: true)
+        XCTAssertGreaterThan(xunStaticWait.armRRot, 1.5)
+
+        let bubble = PetActArbiter.resolveStatusBubble(petState: "running", effectiveAct: "turbo", tps: 6_000, cpu: 92)
+        XCTAssertEqual(bubble.tone, "danger")
+        XCTAssertEqual(bubble.label, "HOT 92%")
+    }
+
+    func testMatrixBspAreaConservationZeroOverlapAndLifecycle() {
+        for count in 1...8 {
+            let ids = (0..<count).map { "pane-\($0)" }
+            let rects = MatrixCockpitModel.computeCockpitBspRects(ids: ids, aspect: 16.0 / 9.0)
+            XCTAssertEqual(rects.count, count)
+            let totalArea = rects.reduce(0.0) { $0 + $1.w * $1.h }
+            XCTAssertEqual(totalArea, 10_000.0, accuracy: 0.01)
+            for i in 0..<rects.count {
+                for j in (i + 1)..<rects.count {
+                    let a = rects[i]
+                    let b = rects[j]
+                    let overlapX = min(a.x + a.w, b.x + b.w) - max(a.x, b.x)
+                    let overlapY = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
+                    XCTAssertTrue(overlapX <= 0.001 || overlapY <= 0.001)
+                }
+            }
+        }
+
+        let status = DemoFixtures.status()
+        let streams = MatrixCockpitModel.deriveMatrixStreams(
+            status: status,
+            liveMatrix: DemoFixtures.matrixLiveSnapshot(),
+            displayScope: .fleet,
+            selected: nil
+        )
+        XCTAssertEqual(streams.count, 2)
+        XCTAssertEqual(streams.first?.kind, .cli)
+
+        let slots = MatrixCockpitModel.reconcilePaneSlots(prevSlots: [], nextStreams: streams, nowMs: 1_000)
+        XCTAssertEqual(slots.count, 2)
+        XCTAssertEqual(slots.first?.lifecycle, .spawning)
+
+        let lingering = MatrixCockpitModel.reconcilePaneSlots(prevSlots: slots, nextStreams: [], nowMs: 2_000)
+        XCTAssertEqual(lingering.count, 2)
+        XCTAssertEqual(lingering.first?.lifecycle, .collapsing)
+
+        XCTAssertTrue(MatrixCockpitModel.didSweepCrossAngle(prevAngle: 6.1, nextAngle: 0.2, targetAngle: 0.1))
+        XCTAssertFalse(MatrixCockpitModel.didSweepCrossAngle(prevAngle: 0.5, nextAngle: 1.0, targetAngle: 2.0))
+    }
+
+    func testThemesVibeSkinsAndChronoHeatmap() {
+        XCTAssertEqual(CockpitThemeID.allCases.count, 4)
+        XCTAssertEqual(CockpitThemeID.obsidian.defaultVibeSkin, .hive)
+        XCTAssertEqual(CockpitThemeID.phosphor.defaultVibeSkin, .piglets)
+        XCTAssertEqual(CockpitThemeID.amber.defaultVibeSkin, .fleet)
+        XCTAssertEqual(CockpitThemeID.nothing.defaultVibeSkin, .reactor)
+
+        let buckets = ChronoHelper.buildHourlyStripBuckets(hourlyTokens: [0, 500, 1_000, 200], currentHour: 2)
+        XCTAssertEqual(buckets.count, 24)
+        XCTAssertTrue(buckets[2].isPeak)
+        XCTAssertTrue(buckets[2].isCurrent)
+        XCTAssertEqual(buckets[2].level, 1.0, accuracy: 0.001)
+        XCTAssertEqual(buckets[1].level, 0.5, accuracy: 0.001)
+    }
+
+    func testDemoFixturesExposeV2OwlXunxunV3DailyHourlyAndMatrixLive() throws {
+        let status = DemoFixtures.status()
+        let studio = try XCTUnwrap(status.machines.first(where: { $0.machineId == "studio" }))
+        XCTAssertEqual(studio.pet?.id, "ledger-owl")
+        XCTAssertEqual(studio.pet?.spriteVersionNumber, 2)
+        XCTAssertEqual(studio.pet?.assetHash, DemoFixtures.ledgerOwlV2Hash)
+
+        let workstation = try XCTUnwrap(status.machines.first(where: { $0.machineId == "workstation" }))
+        XCTAssertEqual(workstation.pet?.id, "xunxun")
+        XCTAssertEqual(workstation.pet?.displayName, "循循")
+        XCTAssertEqual(workstation.pet?.assetHash, DemoFixtures.xunxunV3Hash)
+
+        XCTAssertEqual(status.daily?.hourlyTokens?.count, 24)
+        XCTAssertFalse(DemoFixtures.matrixLiveSnapshot().panes.isEmpty)
     }
 }
