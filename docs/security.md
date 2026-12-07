@@ -89,8 +89,13 @@ remain outside that state directory in the protected stores described above.
 - short network history
 
 It does not contain prompts, responses, file contents, session identifiers, or
-repository paths. The optional generated `instance-id` file is a public,
-non-secret discovery identity.
+repository paths. When `MATRIX_LIVE_STREAM_ENABLED=true` (default for trusted
+LANs), secret-redacted live CLI stdout/stderr relayed to
+`POST /api/v1/agents/{machineId}/matrix` is retained **exclusively in memory**
+in a bounded, short-lived ring buffer for the `Matrix` display and is never
+persisted to `/data/state.json`. Set `MATRIX_LIVE_STREAM_ENABLED=false` to
+reject live CLI relays and fall back to aggregate-only Matrix telemetry. The
+optional generated `instance-id` file is a public, non-secret discovery identity.
 
 ## Single-instance rule
 

@@ -42,15 +42,18 @@ import {
   buildStatusSummary,
   PUBLIC_STATUS_PATH,
 } from "./public-status.mjs";
+import { MatrixLiveStore } from "./matrix-live-store.mjs";
 import packageMetadata from "../package.json" with { type: "json" };
 
 const EVENTS_PATH = "/api/v1/events";
+const MATRIX_LIVE_PATH = "/api/v1/matrix/live";
 const MAX_SSE_CLIENTS = 64;
 const SSE_MIN_INTERVAL_MS = 400;
+const SSE_MATRIX_MIN_INTERVAL_MS = 200;
 const SSE_HEARTBEAT_MS = 15_000;
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const dist = join(root, "dist");
+const dist = process.env.DIST_DIR || join(root, "dist");
 const config = {
   port: numberEnv("PORT", 8787),
   dataDir: process.env.DATA_DIR || join(root, "data"),
@@ -92,6 +95,7 @@ const config = {
   haSyncMs: numberEnv("HA_SYNC_MS", 30_000),
   haTimeoutMs: numberEnv("HA_TIMEOUT_MS", 5000),
   kioskReleaseDir: process.env.KIOSK_RELEASE_DIR || join(root, "kiosk-release"),
+  matrixLiveStreamEnabled: booleanEnv("MATRIX_LIVE_STREAM_ENABLED", true),
 };
 
 const contentTypes = new Map([
@@ -122,6 +126,7 @@ await pairingStore.load();
 await reconcilePersistedPairedMachineIdentities();
 const kioskReleases = new KioskReleaseStore(config.kioskReleaseDir);
 await kioskReleases.load();
+const matrixLiveStore = new MatrixLiveStore();
 const uiRevision = await readUiRevision(dist);
 await pruneStaleMachines();
 const instanceId = await resolveInstanceId(config.dataDir, config.instanceId);
@@ -200,6 +205,7 @@ function ensureSnapshotMemo() {
   cachedPublicStatus = buildPublicStatus(cachedDashboard, {
     instanceId,
     serverVersion: packageMetadata.version,
+    matrixLiveStreamEnabled: config.matrixLiveStreamEnabled,
   });
   cachedPublicJson = "";
 }
@@ -225,6 +231,51 @@ function publicStatusJson() {
 const sseClients = new Set();
 let sseBroadcastTimer = null;
 let lastSseBroadcastAt = 0;
+let sseMatrixTimer = null;
+let lastMatrixSseAt = 0;
+
+function matrixLiveSnapshot() {
+  return matrixLiveStore.snapshot(Date.now(), {
+    enabled: config.matrixLiveStreamEnabled,
+  });
+}
+
+function matrixLiveJson() {
+  return JSON.stringify(matrixLiveSnapshot());
+}
+
+function flushMatrixSseBroadcast() {
+  if (sseMatrixTimer) {
+    clearTimeout(sseMatrixTimer);
+    sseMatrixTimer = null;
+  }
+  if (shuttingDown || sseClients.size === 0) return;
+  lastMatrixSseAt = Date.now();
+  const payload = `event: matrix\ndata: ${matrixLiveJson()}\n\n`;
+  for (const client of [...sseClients]) {
+    if (client.writableEnded || client.destroyed) {
+      sseClients.delete(client);
+      continue;
+    }
+    try {
+      client.write(payload);
+    } catch {
+      sseClients.delete(client);
+      client.destroy();
+    }
+  }
+}
+
+function scheduleMatrixSseBroadcast() {
+  if (shuttingDown || sseClients.size === 0 || sseMatrixTimer) return;
+  const remaining = Math.max(0, SSE_MATRIX_MIN_INTERVAL_MS - (Date.now() - lastMatrixSseAt));
+  if (remaining === 0) {
+    flushMatrixSseBroadcast();
+    return;
+  }
+  sseMatrixTimer = setTimeout(flushMatrixSseBroadcast, remaining);
+  sseMatrixTimer.unref?.();
+}
 
 function flushSseBroadcast() {
   if (sseBroadcastTimer) {
@@ -359,6 +410,11 @@ function schedulePruneStaleMachines() {
 const machinePruneTimer = setInterval(schedulePruneStaleMachines, Math.min(30_000, config.staleAfterSeconds * 1000));
 machinePruneTimer.unref();
 
+const matrixPruneTimer = setInterval(() => {
+  if (matrixLiveStore.prune()) scheduleMatrixSseBroadcast();
+}, 3000);
+matrixPruneTimer.unref();
+
 const fleetHistoryTimer = setInterval(scheduleFleetHistorySample, 10_000);
 fleetHistoryTimer.unref();
 scheduleFleetHistorySample();
@@ -398,6 +454,8 @@ const server = createServer(async (request, response) => {
         devicePairing: config.pairingEnabled,
         pairedDevices: pairingStore.pairedDeviceCount,
         homeAssistant: haBridge.health(),
+        matrixLiveStream: config.matrixLiveStreamEnabled,
+        liveMatrixPanes: matrixLiveStore.size,
         uiRevision,
         kioskUpdate: kioskReleases.manifest
           ? {
@@ -415,6 +473,9 @@ const server = createServer(async (request, response) => {
       return await json(response, 200, url.searchParams.get("view") === "summary"
         ? buildStatusSummary(status)
         : status);
+    }
+    if (request.method === "GET" && url.pathname === MATRIX_LIVE_PATH) {
+      return await json(response, 200, matrixLiveSnapshot());
     }
     if (request.method === "GET" && url.pathname === EVENTS_PATH) {
       if (sseClients.size >= MAX_SSE_CLIENTS) {
@@ -439,6 +500,7 @@ const server = createServer(async (request, response) => {
       response.on("close", cleanup);
       response.on("error", cleanup);
       response.write(`event: status\ndata: ${publicStatusJson()}\n\n`);
+      response.write(`event: matrix\ndata: ${matrixLiveJson()}\n\n`);
       return;
     }
     if (["GET", "HEAD"].includes(request.method) && url.pathname === UI_REVISION_PATH) {
@@ -539,6 +601,33 @@ const server = createServer(async (request, response) => {
       return await sendBody(response, 200, body, {
         headers,
         headOnly: request.method === "HEAD",
+      });
+    }
+    const matrixPushMatch = request.method === "POST"
+      && url.pathname.match(/^\/api\/v1\/agents\/([a-zA-Z0-9._-]{1,80})\/matrix$/);
+    if (matrixPushMatch) {
+      const machineId = matrixPushMatch[1];
+      const body = await readJsonBody(request, 128 * 1024);
+      if (!authorizedAgentRequest(request, machineId, url.pathname, body.raw)) {
+        return await json(response, 401, { error: "Unauthorized" });
+      }
+      if (!config.matrixLiveStreamEnabled) {
+        return await json(response, 202, {
+          accepted: false,
+          disabled: true,
+          machineId,
+        });
+      }
+      const machineName = store.machines.get(machineId)?.machineName
+        || pairingStore.pairedIdentity(machineId)?.machineName
+        || machineId;
+      const ingested = matrixLiveStore.ingestPayload(machineId, machineName, body.value);
+      if (ingested.changed) scheduleMatrixSseBroadcast();
+      return await json(response, 202, {
+        accepted: true,
+        machineId,
+        eventsAccepted: ingested.accepted,
+        activePanes: ingested.activePanes,
       });
     }
     const pushMatch = request.method === "POST" && url.pathname.match(/^\/api\/v1\/agents\/([a-zA-Z0-9._-]{1,80})\/snapshot$/);
@@ -652,8 +741,10 @@ async function shutdown(signal) {
   console.log(`Received ${signal}, shutting down`);
   if (sourceTimer) clearTimeout(sourceTimer);
   if (sseBroadcastTimer) clearTimeout(sseBroadcastTimer);
+  if (sseMatrixTimer) clearTimeout(sseMatrixTimer);
   clearInterval(sseHeartbeatTimer);
   clearInterval(machinePruneTimer);
+  clearInterval(matrixPruneTimer);
   clearInterval(fleetHistoryTimer);
   clearInterval(haTimer);
   for (const client of [...sseClients]) {

@@ -143,22 +143,120 @@ function isMachineWorking(machine) {
   );
 }
 
+function matchesHostScope(pane, selected) {
+  if (!pane || !selected) return true;
+  const targetId = String(selected.machineId || "").toLowerCase();
+  const targetName = String(selected.machineName || "").toLowerCase();
+  const paneMachine = String(pane.machineId || "").toLowerCase();
+  const paneExec = String(pane.executedOn || "").toLowerCase();
+  const paneSourceName = String(pane.machineName || "").toLowerCase();
+  return (
+    (targetId && (paneMachine === targetId || paneExec === targetId))
+    || (targetName && (paneSourceName === targetName || paneExec === targetName))
+  );
+}
+
 /**
- * Derives concurrent BSP terminal streams strictly from Cockpit's allowlisted aggregates.
- * Splits busy hosts into granular (machine x harness) panes plus companion sys/bus monitors
- * so active multi-agent fleets render a genuinely concurrent tiled terminal wall.
+ * Projects live secret-redacted CLI panes relayed by the Cockpit Gateway into
+ * Matrix stream descriptors. Running panes sort first; compact viewports cap pane count.
+ */
+export function deriveLiveCliStreams({
+  livePanes = [],
+  displayScope = "fleet",
+  selected = null,
+  maxPanes = 8,
+} = {}) {
+  const cap = Math.max(1, Math.min(12, Math.round(Number(maxPanes) || 8)));
+  const list = Array.isArray(livePanes) ? livePanes : [];
+  const filtered = displayScope === "host" && selected
+    ? list.filter((pane) => matchesHostScope(pane, selected))
+    : list;
+
+  const mapped = filtered
+    .filter((pane) => pane && typeof pane === "object" && (pane.paneId || pane.key))
+    .map((pane) => {
+      const status = String(pane.status || "running");
+      const lifecycle = String(pane.lifecycle || (status === "running" ? "running" : "lingering"));
+      const paneKey = pane.key || `${pane.machineId || "node"}::${pane.paneId}`;
+      const lines = Array.isArray(pane.lines)
+        ? pane.lines.map((ln) => (
+            ln && typeof ln === "object" && typeof ln.text === "string"
+              ? { text: ln.text, tone: ln.tone || "normal" }
+              : { text: String(ln ?? ""), tone: "normal" }
+          ))
+        : [];
+      return {
+        id: `cli::${paneKey}`,
+        kind: "cli",
+        machineId: pane.machineId || pane.executedOn || "node",
+        machineName: pane.executedOn || pane.machineName || pane.machineId || "NODE",
+        sourceMachineName: pane.machineName || pane.machineId || "",
+        platform: pane.routeChannel || "cli",
+        routeChannel: pane.routeChannel || "local",
+        originCarrier: pane.originCarrier || "cli",
+        originContext: pane.originContext || null,
+        taskCategory: pane.taskCategory || "general",
+        commandSummary: pane.commandSummary || "task",
+        status,
+        lifecycle,
+        startedAt: pane.startedAt || "",
+        finishedAt: pane.finishedAt || null,
+        exitCode: pane.exitCode ?? null,
+        durationMs: pane.durationMs ?? null,
+        peakRssMb: pane.peakRssMb ?? null,
+        woken: Boolean(pane.woken),
+        lineCount: Number(pane.lineCount) || lines.length,
+        lines,
+        harnessKey: "cli",
+        tps: 0,
+        activeSessions: status === "running" ? 1 : 0,
+        requests: 0,
+        waiting: false,
+        cachePercent: 0,
+      };
+    });
+
+  mapped.sort((a, b) => {
+    const aRun = a.status === "running" ? 0 : 1;
+    const bRun = b.status === "running" ? 0 : 1;
+    if (aRun !== bRun) return aRun - bRun;
+    return String(a.startedAt || "").localeCompare(String(b.startedAt || "")) || a.id.localeCompare(b.id);
+  });
+
+  return mapped.slice(0, cap);
+}
+
+/**
+ * Derives concurrent BSP terminal streams. When real secret-redacted CLI panes are active
+ * and liveCliEnabled=true, real CLI streams take priority (1-2 panes on compact screens).
+ * Otherwise falls back seamlessly to Cockpit's allowlisted telemetry stream wall.
  */
 export function deriveMatrixStreams({
   machines = [],
   fleet = {},
   network = null,
   daily = null,
+  livePanes = [],
+  liveCliEnabled = true,
+  compactViewport = false,
   displayScope = "fleet",
   selected = null,
   forceWall = false,
   maxPanes = 8,
 } = {}) {
   const cap = Math.max(1, Math.min(12, Math.round(Number(maxPanes) || 8)));
+  if (liveCliEnabled && Array.isArray(livePanes) && livePanes.length > 0) {
+    const cliCap = compactViewport ? Math.min(2, cap) : cap;
+    const cliStreams = deriveLiveCliStreams({
+      livePanes,
+      displayScope,
+      selected,
+      maxPanes: cliCap,
+    });
+    if (cliStreams.length > 0) {
+      return cliStreams;
+    }
+  }
   const machineList = Array.isArray(machines) ? machines : [];
 
   const scopedMachines = displayScope === "host" && selected

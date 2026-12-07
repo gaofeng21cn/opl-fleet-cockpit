@@ -1,4 +1,4 @@
-export const VIEWS = Object.freeze(["vibe", "pulse", "machines", "pet", "chrono", "matrix"]);
+export const VIEWS = Object.freeze(["vibe", "pet", "matrix", "pulse", "machines", "chrono"]);
 
 export const VIEW_LABELS = Object.freeze({
   vibe: "Vibe",
@@ -61,6 +61,8 @@ export function decideDirectorView({
   enabled,
   hasWork,
   hasWaiting = false,
+  hasLiveCli = false,
+  liveCliEnabled = true,
   showcaseCycle = false,
   wanBusy = false,
   workSinceMs = null,
@@ -81,6 +83,11 @@ export function decideDirectorView({
     return "pet";
   }
 
+  // Priority 2: Real CLI command stream active -> showcase live terminal wall unless inspecting Machines or cooling down
+  if (hasLiveCli && liveCliEnabled && (safeCurrent === "chrono" || (!inManualCooldown && safeCurrent !== "machines"))) {
+    return "matrix";
+  }
+
   if (inManualCooldown) {
     return safeCurrent;
   }
@@ -91,10 +98,11 @@ export function decideDirectorView({
 
   if (
     !hasWork
+    && !hasLiveCli
     && !hasWaiting
     && Number.isFinite(idleSinceMs)
     && nowMs - idleSinceMs >= idleThresholdMs
-    && (safeCurrent === "vibe" || safeCurrent === "pulse" || safeCurrent === "pet")
+    && (safeCurrent === "vibe" || safeCurrent === "pulse" || safeCurrent === "pet" || safeCurrent === "matrix")
   ) {
     return "chrono";
   }

@@ -3,6 +3,7 @@ import { test as nodeTest } from "node:test";
 import {
   advanceRadarSweep,
   computeCockpitBspRects,
+  deriveLiveCliStreams,
   deriveMatrixStreams,
   didSweepCrossAngle,
   formatStreamInitLines,
@@ -216,4 +217,85 @@ nodeTest("stream formatters emit strictly allowlisted scrolling telemetry lines"
   );
   assert.equal(tickLines.length, 1);
   assert.match(tickLines[0].text, /\+42\.0/);
+});
+
+nodeTest("deriveMatrixStreams prioritizes real CLI panes when active, caps compact viewport to 2, and falls back to telemetry", () => {
+  const livePanes = [
+    {
+      key: "alpha::p-done",
+      machineId: "alpha",
+      machineName: "Alpha",
+      paneId: "p-done",
+      executedOn: "workstation",
+      originCarrier: "codex",
+      routeChannel: "lan",
+      taskCategory: "test",
+      commandSummary: "pytest tests/",
+      status: "completed",
+      lifecycle: "lingering",
+      startedAt: "2026-12-07T00:00:01Z",
+      lines: [{ text: "10 passed", tone: "primary" }],
+    },
+    {
+      key: "alpha::p-run-1",
+      machineId: "alpha",
+      machineName: "Alpha",
+      paneId: "p-run-1",
+      executedOn: "mac-studio",
+      originCarrier: "antigravity",
+      routeChannel: "local",
+      taskCategory: "build",
+      commandSummary: "swift build",
+      status: "running",
+      lifecycle: "running",
+      startedAt: "2026-12-07T00:00:02Z",
+      lines: [{ text: "Compiling...", tone: "normal" }],
+    },
+    {
+      key: "beta::p-run-2",
+      machineId: "beta",
+      machineName: "Beta",
+      paneId: "p-run-2",
+      executedOn: "nuc",
+      originCarrier: "gemini",
+      routeChannel: "lan",
+      taskCategory: "docker_container",
+      commandSummary: "docker buildx build .",
+      status: "running",
+      lifecycle: "running",
+      startedAt: "2026-12-07T00:00:03Z",
+      lines: [{ text: "#1 CACHED", tone: "secondary" }],
+    },
+  ];
+
+  // Running panes sort ahead of completed; compact viewport caps at 2
+  const compactStreams = deriveMatrixStreams({
+    livePanes,
+    liveCliEnabled: true,
+    compactViewport: true,
+    machines: [{ machineId: "alpha", machineName: "Alpha", status: "live", oneMinute: { tps: 500 }, activeSessions: 1 }],
+  });
+  assert.deepEqual(
+    compactStreams.map((s) => s.id),
+    ["cli::alpha::p-run-1", "cli::beta::p-run-2"],
+  );
+  assert.equal(compactStreams[0].kind, "cli");
+
+  // Host scope matches machineId or executedOn
+  const hostCli = deriveLiveCliStreams({
+    livePanes,
+    displayScope: "host",
+    selected: { machineId: "nuc", machineName: "NUC" },
+  });
+  assert.deepEqual(hostCli.map((s) => s.id), ["cli::beta::p-run-2"]);
+
+  // Disabling liveCliEnabled falls back seamlessly to telemetry streams
+  const fallbackStreams = deriveMatrixStreams({
+    livePanes,
+    liveCliEnabled: false,
+    machines: [{ machineId: "alpha", machineName: "Alpha", status: "live", oneMinute: { tps: 500 }, activeSessions: 1 }],
+    fleet: { status: "live", oneMinuteTps: 500, activeSessions: 1, liveMachineCount: 1, machineCount: 1 },
+  });
+  assert.equal(fallbackStreams[0].kind, "host");
+  assert.equal(fallbackStreams[0].id, "alpha::agent");
 });

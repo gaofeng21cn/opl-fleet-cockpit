@@ -14,6 +14,7 @@ export const FLEET_GATEWAY_PRODUCT = "OPL Fleet Telemetry Gateway";
 export function buildPublicStatus(dashboard, {
   instanceId,
   serverVersion,
+  matrixLiveStreamEnabled = true,
 } = {}) {
   const providerId = String(instanceId || "");
   return {
@@ -44,6 +45,7 @@ export function buildPublicStatus(dashboard, {
       webDisplay: true,
       liveActivityPush: false,
       eventsStream: true,
+      matrixLiveStream: Boolean(matrixLiveStreamEnabled),
       dailyTelemetry: true,
       harnesses: true,
     },

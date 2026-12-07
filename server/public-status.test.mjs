@@ -70,6 +70,7 @@ test("projects the dashboard into a versioned mobile contract", () => {
   assert.equal(status.capabilities.webDisplay, true);
   assert.equal(status.capabilities.liveActivityPush, false);
   assert.equal(status.capabilities.eventsStream, true);
+  assert.equal(status.capabilities.matrixLiveStream, true);
   assert.equal(status.capabilities.dailyTelemetry, true);
   assert.equal(status.capabilities.harnesses, true);
   assert.equal(status.machines[0].loadVisualState.modelVersion, 1);
