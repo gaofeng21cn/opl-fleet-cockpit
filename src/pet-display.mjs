@@ -10,6 +10,7 @@ export const DEFAULT_OWL_PUPPET_RIG_URL = "/pets/ledger-owl/puppet-rig.json";
 export const DEFAULT_OWL_PUPPET_ATLAS_URL = "/pets/ledger-owl/puppet-atlas.webp";
 export const OWL_PUPPET_ASSET_REV = "v1";
 export const BAKED_OWL_PUPPET_V2_HASH = "d132ae2ddff5cb009247d24b4fdd902d8eac895e97bfcb7ff198595cf5b40675";
+export const BAKED_OWL_PUPPET_V2_CLOUD_HASH = "c61a30ba8a1b2ee04df5fb0238d49e62865bca8e43f4035bf308ef2b62a505c7";
 export const XUNXUN_PET_ID = "xunxun";
 export const XUNXUN_PET_HASH = "186ec54a0c48e7c2a3f26e69fee8af09ed3f9dbef662b62f749692ee2768635a";
 export const BAKED_XUNXUN_PUPPET_V2_HASH = "843564f5e85643200da1afe33528c1be110c11bbf70ad2867b3624ebe4cf0a6b";
@@ -101,7 +102,13 @@ function isLegacyBundledOwl(pet) {
 function isBundledLedgerOwl(pet) {
   if (!pet || String(pet.id || "").toLowerCase() !== DEFAULT_V2_PET_ID) return false;
   const hash = String(pet.assetHash || "").trim().toLowerCase() || null;
-  if (!hash || hash === DEFAULT_V2_PET_HASH || hash === LEGACY_PET_HASH || hash === BAKED_OWL_PUPPET_V2_HASH) {
+  if (
+    !hash ||
+    hash === DEFAULT_V2_PET_HASH ||
+    hash === LEGACY_PET_HASH ||
+    hash === BAKED_OWL_PUPPET_V2_HASH ||
+    hash === BAKED_OWL_PUPPET_V2_CLOUD_HASH
+  ) {
     return true;
   }
   const url = String(pet.assetUrl || "");
