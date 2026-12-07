@@ -13,6 +13,7 @@ export const BAKED_OWL_PUPPET_V2_HASH = "d132ae2ddff5cb009247d24b4fdd902d8eac895
 export const XUNXUN_PET_ID = "xunxun";
 export const XUNXUN_PET_HASH = "186ec54a0c48e7c2a3f26e69fee8af09ed3f9dbef662b62f749692ee2768635a";
 export const BAKED_XUNXUN_PUPPET_V2_HASH = "843564f5e85643200da1afe33528c1be110c11bbf70ad2867b3624ebe4cf0a6b";
+export const BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH = "733f28fce94b0389a4ebab332a732251c702e9309dcb1a60d186f274077fad6a";
 export const DEFAULT_XUNXUN_PUPPET_RIG_URL = "/pets/xunxun/puppet-rig.json";
 export const DEFAULT_XUNXUN_PUPPET_ATLAS_URL = "/pets/xunxun/puppet-atlas.webp";
 export const XUNXUN_PUPPET_ASSET_REV = "v2-d337cb12";
@@ -112,9 +113,9 @@ function isBundledXunxun(pet) {
   const id = String(pet.id || "").trim().toLowerCase();
   const displayName = String(pet.displayName || "").trim();
   const hash = String(pet.assetHash || "").trim().toLowerCase();
-  if (hash === XUNXUN_PET_HASH || hash === BAKED_XUNXUN_PUPPET_V2_HASH) return true;
+  if (hash === XUNXUN_PET_HASH || hash === BAKED_XUNXUN_PUPPET_V2_HASH || hash === BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH) return true;
   if (id === XUNXUN_PET_ID || displayName === "循循") {
-    return !hash || hash === XUNXUN_PET_HASH || hash === BAKED_XUNXUN_PUPPET_V2_HASH;
+    return !hash || hash === XUNXUN_PET_HASH || hash === BAKED_XUNXUN_PUPPET_V2_HASH || hash === BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH;
   }
   return false;
 }
