@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -130,13 +130,18 @@ test("MatrixLiveStore handles pane_upsert, CR progress overwrite, snapshot recon
 
 async function startTestServer(extraEnv = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), "cockpit-matrix-srv-"));
+  const distDir = join(dataDir, "dist");
+  await mkdir(distDir, { recursive: true });
+  await writeFile(join(distDir, "index.html"), "<!doctype html><html><body>test</body></html>");
   const port = 28000 + Math.floor(Math.random() * 10000);
+  const stderrChunks = [];
   const child = spawn(process.execPath, ["server/server.mjs"], {
     cwd: repoRoot,
     env: {
       ...process.env,
       PORT: String(port),
       DATA_DIR: dataDir,
+      DIST_DIR: distDir,
       DEMO_MODE: "true",
       DISCOVERY_ENABLED: "false",
       HA_ENABLED: "false",
@@ -145,11 +150,13 @@ async function startTestServer(extraEnv = {}) {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
 
   const baseUrl = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 10_000;
   let healthy = false;
   while (Date.now() < deadline) {
+    if (child.exitCode !== null) break;
     try {
       const res = await fetch(`${baseUrl}/healthz`);
       if (res.ok) {
@@ -163,7 +170,9 @@ async function startTestServer(extraEnv = {}) {
   }
   if (!healthy) {
     child.kill("SIGKILL");
-    throw new Error("Cockpit test server failed to become healthy");
+    const errText = Buffer.concat(stderrChunks).toString("utf8").trim();
+    await rm(dataDir, { recursive: true, force: true });
+    throw new Error(`Cockpit test server failed to become healthy: ${errText || "no stderr"}`);
   }
 
   return {

@@ -53,7 +53,7 @@ const SSE_MATRIX_MIN_INTERVAL_MS = 200;
 const SSE_HEARTBEAT_MS = 15_000;
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const dist = join(root, "dist");
+const dist = process.env.DIST_DIR || join(root, "dist");
 const config = {
   port: numberEnv("PORT", 8787),
   dataDir: process.env.DATA_DIR || join(root, "data"),
