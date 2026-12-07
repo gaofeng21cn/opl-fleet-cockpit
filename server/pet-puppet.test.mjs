@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import {
+  BAKED_OWL_PUPPET_V2_CLOUD_HASH,
   BAKED_OWL_PUPPET_V2_HASH,
   BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH,
   BAKED_XUNXUN_PUPPET_V2_HASH,
@@ -140,6 +141,16 @@ test("resolvePetPuppetPresentation enables 2D puppet only for bundled Ledger Owl
   });
   assert.equal(syncedBakedOwl.enabled, true);
   assert.equal(syncedBakedOwl.species, "ledger-owl");
+
+  const syncedCloudBakedOwl = resolvePetPuppetPresentation({
+    id: "ledger-owl",
+    displayName: "Ledger Owl",
+    spriteVersionNumber: 2,
+    assetHash: BAKED_OWL_PUPPET_V2_CLOUD_HASH,
+    assetUrl: `/api/v1/pets/${BAKED_OWL_PUPPET_V2_CLOUD_HASH}.webp`,
+  });
+  assert.equal(syncedCloudBakedOwl.enabled, true);
+  assert.equal(syncedCloudBakedOwl.species, "ledger-owl");
 });
 
 test("samplePuppetPatrol plants feet cleanly at station holds and moves smoothly between stations", () => {
