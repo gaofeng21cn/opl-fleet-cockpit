@@ -22,6 +22,7 @@ import bpy
 
 COLS = 8
 ROWS = 11
+FRAMES_PER_ROW = (6, 8, 8, 4, 5, 8, 6, 6, 6, 8, 8)
 CELL_W = 192
 CELL_H = 208
 SHEET_W = COLS * CELL_W
@@ -223,10 +224,11 @@ def draw_part_into_cell(
 
 def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
     """Volume-conserving, floor-grounded keyframe pose for Codex/iOS 8x11 grid."""
-    u = col / float(COLS)
+    row_frames = FRAMES_PER_ROW[row]
+    u = col / float(row_frames)
     tau = math.pi * 2.0
     wave = math.sin(u * tau)
-    arc = math.sin((col / 7.0) * math.pi)
+    arc = math.sin((col / float(max(1, row_frames - 1))) * math.pi)
     breath = math.sin(u * tau)
 
     pose = {
@@ -257,8 +259,8 @@ def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
     }
 
     if row == 0:
-        # Idle + crisp blink on cols 3..4
-        if col in (3, 4):
+        # Idle + crisp blink on cols 2..3
+        if col in (2, 3):
             pose["expression"] = "head_blink"
         pose["headRot"] = math.sin(u * tau) * 0.025
     elif row == 1:
@@ -288,8 +290,8 @@ def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
         pose["headX"] = 4.0 * wave
     elif row == 3:
         # Friendly waving greeting
-        wave_env = math.sin((col / 7.0) * math.pi)
-        wiggle = math.sin((col / 7.0) * tau * 2.0)
+        wave_env = math.sin(((col + 0.5) / float(row_frames)) * math.pi)
+        wiggle = math.sin((col / float(row_frames)) * tau * 1.5)
         pose["expression"] = "head_happy" if wave_env > 0.35 else "head_neutral"
         pose["headRot"] = -0.08 * wave_env
         pose["wingRRot"] = 1.05 * wave_env + 0.16 * wiggle * wave_env
@@ -299,12 +301,12 @@ def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
     elif row == 4:
         # Celebratory jump arc with happy smile
         pose["expression"] = "head_happy"
-        if col == 0 or col == 7:
+        if col == 0 or col == row_frames - 1:
             pose["rootY"] = 4.0
             pose["torsoScaleX"] = 1.05
             pose["torsoScaleY"] = 0.94
         else:
-            ju = (col - 0.5) / 6.0
+            ju = (col - 0.5) / float(max(1, row_frames - 2))
             leap = math.sin(max(0.0, min(1.0, ju)) * math.pi)
             pose["rootY"] = -34.0 * leap
             pose["footRY"] = 6.0
@@ -482,7 +484,7 @@ def main() -> None:
     cell_stride = CELL_W * 4
 
     for row in range(ROWS):
-        for col in range(COLS):
+        for col in range(FRAMES_PER_ROW[row]):
             cell = render_cell(rig, aw, ah, atlas, row, col)
             dx0 = col * CELL_W
             dy0 = row * CELL_H

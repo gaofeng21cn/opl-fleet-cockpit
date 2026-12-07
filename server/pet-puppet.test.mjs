@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import {
   BAKED_OWL_PUPPET_V2_HASH,
+  BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH,
   BAKED_XUNXUN_PUPPET_V2_HASH,
   DEFAULT_OWL_PUPPET_ATLAS_URL,
   DEFAULT_OWL_PUPPET_RIG_URL,
@@ -302,6 +303,16 @@ test("bundled Xunxun (循循) 2D cutout puppet atlas, rig, routing, and hopper p
   });
   assert.equal(syncedBakedXunxun.enabled, true);
   assert.equal(syncedBakedXunxun.species, "xunxun");
+
+  const syncedCloudXunxun = resolvePetPuppetPresentation({
+    id: "xunxun",
+    displayName: "循循",
+    spriteVersionNumber: 2,
+    assetHash: BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH,
+    assetUrl: `/api/v1/pets/${BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH}.webp`,
+  });
+  assert.equal(syncedCloudXunxun.enabled, true);
+  assert.equal(syncedCloudXunxun.species, "xunxun");
 
   for (const state of ["idle", "standby", "running", "turbo", "waiting", "review", "failed", "sleep", "jumping"]) {
     const pose = samplePuppetPose("xunxun", 1_900, {
