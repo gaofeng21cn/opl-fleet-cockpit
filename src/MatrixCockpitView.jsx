@@ -61,6 +61,10 @@ function stableHash(str) {
 }
 
 function resolvePaneAccent(stream, theme, palette) {
+  if (stream.kind === "cli") {
+    if (stream.status === "failed" || stream.status === "timed_out") return palette?.danger || "#ff5c7c";
+    return palette?.primary || "#38d891";
+  }
   if (stream.kind === "bus") return palette?.primary || "#38d891";
   if (stream.kind === "sys") return palette?.secondary || "#38bdf8";
   if (stream.kind === "standby") return palette?.muted || "#95a8ba";
@@ -68,10 +72,18 @@ function resolvePaneAccent(stream, theme, palette) {
 }
 
 function resolvePaneBadge(stream, theme) {
+  if (stream.kind === "cli") return "CLI";
   if (stream.kind === "bus") return "BUS";
   if (stream.kind === "sys") return "SYS";
   if (stream.kind === "standby") return "IDLE";
   return harnessPresentation(stream.harnessKey || "codex", theme).short;
+}
+
+function formatCliDuration(durationMs) {
+  const n = Number(durationMs);
+  if (!Number.isFinite(n) || n < 0) return "";
+  if (n < 1000) return `${Math.round(n)}ms`;
+  return `${(n / 1000).toFixed(1)}s`;
 }
 
 const MatrixTerminalPane = memo(function MatrixTerminalPane({
@@ -89,13 +101,17 @@ const MatrixTerminalPane = memo(function MatrixTerminalPane({
 }) {
   const bodyRef = useRef(null);
   const { stream, lifecycle, pinned, hovered } = slot;
+  const isCli = stream.kind === "cli";
+  const isFailed = isCli && (stream.status === "failed" || stream.status === "timed_out");
   const accent = resolvePaneAccent(stream, theme, palette);
   const badge = resolvePaneBadge(stream, theme);
   const isWaiting = Boolean(stream.waiting);
   const isLingering = lifecycle === "lingering";
   const isCollapsing = lifecycle === "collapsing";
   const isSpawning = lifecycle === "spawning";
-  const isWorking = !isLingering && !isCollapsing && (stream.tps > 0.05 || stream.activeSessions > 0 || stream.kind === "bus" || stream.kind === "sys");
+  const isWorking = isCli
+    ? stream.status === "running"
+    : !isLingering && !isCollapsing && (stream.tps > 0.05 || stream.activeSessions > 0 || stream.kind === "bus" || stream.kind === "sys");
 
   const remainMs = isLingering
     ? Math.max(0, Number.isFinite(slot.lingerRemainingMs) ? slot.lingerRemainingMs : (slot.lingerUntilMs || nowMs) - nowMs)
@@ -104,7 +120,21 @@ const MatrixTerminalPane = memo(function MatrixTerminalPane({
 
   let stateText = "READY";
   let stateClass = "";
-  if (isWaiting) {
+  if (isCli) {
+    if (stream.status === "running") {
+      stateText = stream.woken ? "WOL" : "RUN";
+      stateClass = "work";
+    } else if (stream.status === "completed") {
+      stateText = "OK";
+      stateClass = "ok";
+    } else if (stream.status === "timed_out") {
+      stateText = "TIMEOUT";
+      stateClass = "err";
+    } else {
+      stateText = Number.isFinite(stream.exitCode) ? `ERR ${stream.exitCode}` : "FAIL";
+      stateClass = "err";
+    }
+  } else if (isWaiting) {
     stateText = "WAIT";
     stateClass = "wait";
   } else if (isCollapsing) {
@@ -121,25 +151,45 @@ const MatrixTerminalPane = memo(function MatrixTerminalPane({
     stateClass = "work";
   }
 
-  const lastKey = lines.length ? lines[lines.length - 1].key : "";
+  const displayLines = useMemo(() => {
+    if (!isCli) return lines;
+    const raw = Array.isArray(stream.lines) ? stream.lines : [];
+    if (!raw.length) {
+      return [{
+        key: `${slot.id}:init`,
+        tone: "dim",
+        text: `$ ${stream.commandSummary || "running"}`,
+      }];
+    }
+    return raw.map((ln, idx) => ({
+      key: `${slot.id}:cli:${idx}:${ln.text?.length || 0}`,
+      tone: ln.tone || "normal",
+      text: ln.text ?? "",
+    }));
+  }, [isCli, lines, slot.id, stream.commandSummary, stream.lines]);
+
+  const lastKey = displayLines.length ? displayLines[displayLines.length - 1].key : "";
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distanceFromBottom < 40 || el.scrollTop === 0) {
+    if (distanceFromBottom < 48 || el.scrollTop === 0) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [lines.length, lastKey]);
+  }, [displayLines.length, lastKey]);
 
   const cpu = Number.isFinite(Number(stream.cpuPercent)) ? `${Math.round(Number(stream.cpuPercent))}%` : "--";
   const mem = Number.isFinite(Number(stream.memoryPercent)) ? `${Math.round(Number(stream.memoryPercent))}%` : "--";
   const dl = Number(stream.network?.downloadMbps ?? stream.hostNetwork?.downloadMbps);
   const ul = Number(stream.network?.uploadMbps ?? stream.hostNetwork?.uploadMbps);
+  const cliDur = isCli ? formatCliDuration(stream.durationMs) : "";
 
   return (
     <article
       className={[
         "mc-bsp-pane",
+        isCli ? "is-cli" : "",
+        isFailed ? "is-failed" : "",
         isWorking ? "is-working" : "",
         isWaiting ? "is-waiting" : "",
         isSpawning ? "is-spawning" : "",
@@ -165,7 +215,7 @@ const MatrixTerminalPane = memo(function MatrixTerminalPane({
         </div>
         <header className="mc-pane-head">
           <div className="mc-pane-title">
-            <span className="mc-badge-harness">{badge}</span>
+            <span className={`mc-badge-harness ${isCli ? "is-cli" : ""}`}>{badge}</span>
             <button
               type="button"
               className="mc-badge-node"
@@ -178,12 +228,26 @@ const MatrixTerminalPane = memo(function MatrixTerminalPane({
             >
               {stream.machineName}
             </button>
+            {isCli && stream.commandSummary ? (
+              <span className="mc-pane-cmd" title={stream.commandSummary}>
+                {stream.commandSummary}
+              </span>
+            ) : null}
             <span className={`mc-badge-state ${stateClass}`}>{stateText}</span>
           </div>
           <div className="mc-pane-kpis">
-            <strong>{formatTpsShort(stream.tps)} t/s</strong>
-            {stream.activeSessions > 0 ? <span className="mc-kpi-sess">×{stream.activeSessions}</span> : null}
-            {stream.kind !== "bus" ? (
+            {isCli ? (
+              <>
+                <strong>{cliDur || `${stream.lineCount || displayLines.length}L`}</strong>
+                {cliDur ? <span className="mc-kpi-sess">{stream.lineCount || displayLines.length}L</span> : null}
+              </>
+            ) : (
+              <>
+                <strong>{formatTpsShort(stream.tps)} t/s</strong>
+                {stream.activeSessions > 0 ? <span className="mc-kpi-sess">×{stream.activeSessions}</span> : null}
+              </>
+            )}
+            {stream.kind !== "bus" && !isCli ? (
               <button
                 type="button"
                 className={`mc-pin-btn ${pinned ? "is-pinned" : ""}`}
@@ -200,17 +264,29 @@ const MatrixTerminalPane = memo(function MatrixTerminalPane({
           </div>
         </header>
         <div ref={bodyRef} className="mc-pane-body" role="log" aria-live="off">
-          {lines.map((ln, idx) => (
+          {displayLines.map((ln, idx) => (
             <div key={ln.key} className={`mc-term-line tone-${ln.tone}`}>
               <span className="mc-term-text">{ln.text}</span>
-              {idx === lines.length - 1 && isWorking && !paused && !reduceMotion ? (
+              {idx === displayLines.length - 1 && isWorking && !paused && !reduceMotion ? (
                 <span className="mc-cursor" aria-hidden="true">▋</span>
               ) : null}
             </div>
           ))}
         </div>
         <footer className="mc-pane-foot">
-          {stream.kind === "bus" ? (
+          {isCli ? (
+            <>
+              <span>{String(stream.originCarrier || "cli").toUpperCase()} · {String(stream.routeChannel || "local").toUpperCase()}</span>
+              <span>{String(stream.taskCategory || "general").toUpperCase()}</span>
+              <span>
+                {Number.isFinite(Number(stream.peakRssMb))
+                  ? `RSS ${Math.round(Number(stream.peakRssMb))}MB`
+                  : stream.exitCode !== null && stream.exitCode !== undefined
+                    ? `EXIT ${stream.exitCode}`
+                    : "LIVE"}
+              </span>
+            </>
+          ) : stream.kind === "bus" ? (
             <>
               <span>DL {Number.isFinite(dl) ? `${Math.round(dl)}Mb` : "--"}</span>
               <span>UL {Number.isFinite(ul) ? `${Math.round(ul)}Mb` : "--"}</span>
@@ -243,6 +319,8 @@ export function MatrixCockpitView({
   isKioskUa,
   lastArrivalAt,
   tickerEntries = [],
+  liveMatrix = null,
+  liveCliEnabled = true,
   onSelectMachine,
 }) {
   const rootRef = useRef(null);
@@ -258,6 +336,8 @@ export function MatrixCockpitView({
 
   const timeZone = status?.site?.timeZone || "Asia/Shanghai";
   const maxPanes = stageLayout.width < 760 ? 6 : 8;
+  const compactViewport = stageLayout.width < 720 || Boolean(isKioskUa);
+  const livePanes = liveMatrix?.enabled === false ? [] : (liveMatrix?.panes || []);
 
   // Persistent stream buffers & lifecycle state
   const slotsRef = useRef([]);
@@ -278,6 +358,9 @@ export function MatrixCockpitView({
     palette,
     lockedId,
     tickerEntries,
+    livePanes,
+    liveCliEnabled,
+    compactViewport,
     timeZone,
     viewMode,
     maxPanes,
@@ -294,6 +377,9 @@ export function MatrixCockpitView({
     palette,
     lockedId,
     tickerEntries,
+    livePanes,
+    liveCliEnabled,
+    compactViewport,
     timeZone,
     viewMode,
     maxPanes,
@@ -347,6 +433,9 @@ export function MatrixCockpitView({
       fleet: snap.fleet,
       network: snap.network,
       daily: snap.status?.daily,
+      livePanes: snap.livePanes,
+      liveCliEnabled: snap.liveCliEnabled,
+      compactViewport: snap.compactViewport,
       displayScope: snap.displayScope,
       selected: snap.selected,
       forceWall: snap.viewMode === "wall",
@@ -370,23 +459,34 @@ export function MatrixCockpitView({
         activeEventIds.add(ev.id);
         const slot = slots.find((s) => s.id === ev.id);
         if (slot) {
-          const initLines = formatStreamInitLines(slot.stream, { stamp });
-          buffersRef.current.set(ev.id, {
-            lines: [],
-            seq: 1,
-            nextCadenceMs: nowMs + 240 + (stableHash(ev.id) % 420),
-          });
-          appendLines(ev.id, initLines);
+          if (slot.stream.kind === "cli") {
+            buffersRef.current.set(ev.id, { lines: [], seq: 1, nextCadenceMs: nowMs + 60_000 });
+          } else {
+            const initLines = formatStreamInitLines(slot.stream, { stamp });
+            buffersRef.current.set(ev.id, {
+              lines: [],
+              seq: 1,
+              nextCadenceMs: nowMs + 240 + (stableHash(ev.id) % 420),
+            });
+            appendLines(ev.id, initLines);
+          }
         }
       } else if (ev.type === "linger") {
-        appendLines(ev.id, [{ tone: "dim", text: `[${stamp}] [IDLE  ] STREAM QUIET · RECLAIM IN ${(LINGER_DURATION_MS / 1000).toFixed(0)}s (HOVER HOLD)` }]);
+        const slot = slots.find((s) => s.id === ev.id);
+        if (slot?.stream.kind !== "cli") {
+          appendLines(ev.id, [{ tone: "dim", text: `[${stamp}] [IDLE  ] STREAM QUIET · RECLAIM IN ${(LINGER_DURATION_MS / 1000).toFixed(0)}s (HOVER HOLD)` }]);
+        }
       } else if (ev.type === "wake") {
-        appendLines(ev.id, [{ tone: "primary", text: `[${stamp}] [WAKE  ] SIGNAL RE-ACQUIRED · STREAM RESUMED` }]);
+        const slot = slots.find((s) => s.id === ev.id);
+        if (slot?.stream.kind !== "cli") {
+          appendLines(ev.id, [{ tone: "primary", text: `[${stamp}] [WAKE  ] SIGNAL RE-ACQUIRED · STREAM RESUMED` }]);
+        }
       }
     }
 
     if (incomingTelemetry) {
       for (const slot of slots) {
+        if (slot.stream.kind === "cli") continue;
         if (activeEventIds.has(slot.id)) continue;
         if (slot.lifecycle !== "running" && slot.lifecycle !== "spawning") continue;
         const buf = buffersRef.current.get(slot.id);
@@ -416,7 +516,7 @@ export function MatrixCockpitView({
     const arrivedNow = lastArrivalAt && lastArrivalAt !== lastProcessedArrivalRef.current;
     if (arrivedNow) lastProcessedArrivalRef.current = lastArrivalAt;
     syncStreamsAndSlots(Date.now(), { incomingTelemetry: Boolean(arrivedNow || slotsRef.current.length === 0) });
-  }, [displayScope, fleet, lastArrivalAt, machines, maxPanes, network, selected, status?.daily, syncStreamsAndSlots, tickerEntries, viewMode]);
+  }, [compactViewport, displayScope, fleet, lastArrivalAt, liveCliEnabled, livePanes, machines, maxPanes, network, selected, status?.daily, syncStreamsAndSlots, tickerEntries, viewMode]);
 
   const showRadar = viewMode === "radar" || (viewMode === "auto" && paneSlots.length === 0);
 
@@ -463,6 +563,7 @@ export function MatrixCockpitView({
 
       if (!reduceMotion) {
         for (const slot of slotsRef.current) {
+          if (slot.stream.kind === "cli") continue;
           if (slot.lifecycle !== "running" && slot.lifecycle !== "spawning") continue;
           const activeStream = slot.stream.tps > 0.05 || slot.stream.kind === "bus" || slot.stream.kind === "sys";
           if (!activeStream) continue;
@@ -869,6 +970,7 @@ export function MatrixCockpitView({
     return map;
   }, [bspRects]);
 
+  const hasLiveCli = paneSlots.some((s) => s.stream?.kind === "cli");
   const shift = isKioskUa && !paused ? burnInShiftOffset(Date.now()) : { x: 0, y: 0 };
   const stampLabel = useMemo(() => formatClockLabel(status?.generatedAt || Date.now(), timeZone), [lastArrivalAt, status?.generatedAt, timeZone]);
   const nowMs = Date.now();
@@ -883,7 +985,7 @@ export function MatrixCockpitView({
       <div className="matrix-cockpit-hudbar">
         <div className="mc-brand">
           <i className={`mc-dot ${showRadar ? "standby" : "live"}`} />
-          <span>{showRadar ? "MATRIX // ORBITAL RADAR" : "MATRIX // TELEMETRY WALL"}</span>
+          <span>{showRadar ? "MATRIX // ORBITAL RADAR" : hasLiveCli ? "MATRIX // LIVE CLI" : "MATRIX // TELEMETRY WALL"}</span>
         </div>
 
         <div className="mc-hud-right">

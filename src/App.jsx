@@ -310,6 +310,7 @@ function useStatus(statusEndpoint = "/api/v1/status") {
   const [lastArrivalAt, setLastArrivalAt] = useState(0);
   const [rttMs, setRttMs] = useState(null);
   const [tickerEntries, setTickerEntries] = useState([]);
+  const [liveMatrix, setLiveMatrix] = useState({ enabled: true, panes: [] });
   const lastSuccessAt = useRef(0);
   const lastCachePersistAt = useRef(0);
   const cacheDirtyRef = useRef(false);
@@ -409,6 +410,16 @@ function useStatus(statusEndpoint = "/api/v1/status") {
           const payload = await response.json();
           if (stopped) return;
           applyIncoming(payload, "poll", Math.round(performance.now() - started));
+          if (statusEndpoint === "/api/v1/status") {
+            fetchWithTimeout("/api/v1/matrix/live", { cache: "no-store" })
+              .then((res) => (res.ok ? res.json() : null))
+              .then((matrixPayload) => {
+                if (!stopped && matrixPayload && Array.isArray(matrixPayload.panes)) {
+                  setLiveMatrix(matrixPayload);
+                }
+              })
+              .catch(() => { /* fail-open for older gateways */ });
+          }
         } catch {
           if (!stopped) {
             setConnection(connectionAfterFailure(lastSuccessAt.current, Date.now(), CONNECTION_STALE_GRACE_MS));
@@ -434,6 +445,16 @@ function useStatus(statusEndpoint = "/api/v1/status") {
             const payload = JSON.parse(event.data);
             applyIncoming(payload, "sse", 0);
           } catch { /* ignore malformed frame */ }
+        });
+        eventSource.addEventListener("matrix", (event) => {
+          if (stopped) return;
+          armWatchdog();
+          try {
+            const payload = JSON.parse(event.data);
+            if (payload && Array.isArray(payload.panes)) {
+              setLiveMatrix(payload);
+            }
+          } catch { /* ignore malformed matrix frame */ }
         });
         eventSource.addEventListener("ping", () => {
           if (stopped) return;
@@ -486,11 +507,11 @@ function useStatus(statusEndpoint = "/api/v1/status") {
     };
   }, [applyIncoming, statusEndpoint]);
 
-  return { status, connection, transport, lastArrivalAt, rttMs, tickerEntries };
+  return { status, connection, transport, lastArrivalAt, rttMs, tickerEntries, liveMatrix };
 }
 
 function Dashboard({ statusState, displayConnection }) {
-  const { status, connection, transport, lastArrivalAt, rttMs, tickerEntries } = statusState;
+  const { status, connection, transport, lastArrivalAt, rttMs, tickerEntries, liveMatrix } = statusState;
   const isKioskUa = typeof navigator !== "undefined" && navigator.userAgent.includes("AmbientOpsKiosk/");
   const isCompactDesk = useIsCompactDesk();
   const documentVisible = useDocumentVisible();
@@ -528,6 +549,7 @@ function Dashboard({ statusState, displayConnection }) {
     return isKioskUa;
   });
   const [showcaseCycle, setShowcaseCycle] = useState(() => localStorage.getItem("cockpit-showcase-cycle") === "1");
+  const [liveCliEnabled, setLiveCliEnabled] = useState(() => localStorage.getItem("cockpit-matrix-live-cli") !== "0");
   const [motionPaused, setMotionPaused] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [capsuleOpen, setCapsuleOpen] = useState(false);
@@ -567,7 +589,14 @@ function Dashboard({ statusState, displayConnection }) {
   const hasWaiting = Boolean(waitingMachine);
   const wanBusy = (Number(status.network?.downloadMbps) || 0) + (Number(status.network?.uploadMbps) || 0) >= 30;
   const hasLiveWork = Number(fleet.oneMinuteTps || 0) > 0.05 || Number(fleet.activeSessions || 0) > 0;
+  const hasLiveCli = Boolean(
+    liveCliEnabled
+    && liveMatrix?.enabled !== false
+    && Array.isArray(liveMatrix?.panes)
+    && liveMatrix.panes.some((p) => p && (p.status === "running" || p.lifecycle === "running" || p.lifecycle === "spawning")),
+  );
   const prevHasWorkRef = useRef(hasLiveWork);
+  const prevHasLiveCliRef = useRef(hasLiveCli);
   const hasConstrained = status.machines.some((m) => m.status === "live" && m.cpuPercent !== null && m.cpuPercent >= 88);
 
   // Schmitt-trigger Pet 5-act state resolution across all connected computers
@@ -680,6 +709,26 @@ function Dashboard({ statusState, displayConnection }) {
   }, [showcaseCycle]);
 
   useEffect(() => {
+    localStorage.setItem("cockpit-matrix-live-cli", liveCliEnabled ? "1" : "0");
+  }, [liveCliEnabled]);
+
+  const toggleAutoDirector = useCallback((forcedValue) => {
+    setAutoDirector((prev) => {
+      const next = typeof forcedValue === "boolean" ? forcedValue : !prev;
+      showToast(next ? "AUTO-DIRECTOR · ON" : "AUTO-DIRECTOR · OFF");
+      return next;
+    });
+  }, [showToast]);
+
+  const toggleLiveCli = useCallback((forcedValue) => {
+    setLiveCliEnabled((prev) => {
+      const next = typeof forcedValue === "boolean" ? forcedValue : !prev;
+      showToast(next ? "LIVE CLI · ON" : "LIVE CLI · OFF");
+      return next;
+    });
+  }, [showToast]);
+
+  useEffect(() => {
     window.AmbientOpsNative?.statusChanged?.(connection);
   }, [connection]);
 
@@ -706,11 +755,13 @@ function Dashboard({ statusState, displayConnection }) {
     localStorage.setItem("ambient-ops-display-scope", displayScope);
   }, [displayScope]);
 
-  // Auto-Director 2.0: immediate WAITING preemption, idle/work choreography, showcase rotation & circadian brightness
+  // Auto-Director 2.0: immediate WAITING preemption, live CLI Matrix focus, idle/work choreography, showcase rotation & circadian brightness
   useEffect(() => {
-    const risingWork = !prevHasWorkRef.current && hasLiveWork;
+    const risingWork = (!prevHasWorkRef.current && hasLiveWork) || (!prevHasLiveCliRef.current && hasLiveCli);
     prevHasWorkRef.current = hasLiveWork;
-    if (hasLiveWork) {
+    prevHasLiveCliRef.current = hasLiveCli;
+    const anyWork = hasLiveWork || hasLiveCli;
+    if (anyWork) {
       idleSinceMs.current = null;
       if (workSinceMs.current === null) workSinceMs.current = Date.now();
     } else {
@@ -723,8 +774,10 @@ function Dashboard({ statusState, displayConnection }) {
       const targetView = decideDirectorView({
         currentView: view,
         enabled: autoDirector && !hudOpen,
-        hasWork: view === "chrono" ? allowChronoWake : hasLiveWork,
+        hasWork: view === "chrono" ? allowChronoWake : anyWork,
         hasWaiting,
+        hasLiveCli,
+        liveCliEnabled,
         showcaseCycle,
         wanBusy,
         workSinceMs: workSinceMs.current,
@@ -739,6 +792,8 @@ function Dashboard({ statusState, displayConnection }) {
           setMachineFollowMode("fixed");
           setDisplayScope("host");
           showToast(`WAIT · ${waitingMachine.machineName}`);
+        } else if (hasLiveCli && targetView === "matrix") {
+          showToast("AUTO · MATRIX CLI");
         } else {
           showToast(targetView === "chrono" ? "AUTO · STANDBY" : `AUTO · ${VIEW_LABELS[targetView]?.toUpperCase() || "WORK"}`);
         }
@@ -749,7 +804,7 @@ function Dashboard({ statusState, displayConnection }) {
         const hour = currentHourInZone(status.site?.timeZone);
         const brightness = recommendedKioskBrightness({
           hour,
-          hasWork: hasLiveWork,
+          hasWork: anyWork,
           hasWaiting,
           constrained: hasConstrained,
         });
@@ -763,10 +818,12 @@ function Dashboard({ statusState, displayConnection }) {
   }, [
     autoDirector,
     hasConstrained,
+    hasLiveCli,
     hasLiveWork,
     hasWaiting,
     hudOpen,
     isKioskUa,
+    liveCliEnabled,
     showcaseCycle,
     showToast,
     status.site?.timeZone,
@@ -1100,6 +1157,8 @@ function Dashboard({ statusState, displayConnection }) {
             isKioskUa={isKioskUa}
             lastArrivalAt={lastArrivalAt}
             tickerEntries={tickerEntries}
+            liveMatrix={liveMatrix}
+            liveCliEnabled={liveCliEnabled}
             onSelectMachine={(id) => selectMachine(id)}
           />
         ) : null}
@@ -1117,7 +1176,7 @@ function Dashboard({ statusState, displayConnection }) {
           theme={theme}
           onCycleTheme={() => { cycleTheme(); revealCapsule(); }}
           autoDirector={autoDirector}
-          onToggleAutoDirector={() => { setAutoDirector((p) => !p); revealCapsule(); }}
+          onToggleAutoDirector={() => { toggleAutoDirector(); revealCapsule(); }}
           onOpenHud={() => { setHudOpen(true); setCapsuleOpen(false); }}
           audioEnabled={audioEnabled}
           onToggleAudio={() => { setAudioEnabled((p) => !p); revealCapsule(); }}
@@ -1133,7 +1192,7 @@ function Dashboard({ statusState, displayConnection }) {
           vibeSkin={vibeSkin}
           onCycleSkin={() => cycleSkin(1)}
           autoDirector={autoDirector}
-          onToggleAutoDirector={() => setAutoDirector((p) => !p)}
+          onToggleAutoDirector={() => toggleAutoDirector()}
           audioEnabled={audioEnabled}
           onToggleAudio={() => setAudioEnabled((p) => !p)}
           isKioskUa={isKioskUa}
@@ -1160,7 +1219,9 @@ function Dashboard({ statusState, displayConnection }) {
         immersive={immersive}
         onImmersive={setImmersive}
         autoDirector={autoDirector}
-        onAutoDirector={setAutoDirector}
+        onAutoDirector={toggleAutoDirector}
+        liveCliEnabled={liveCliEnabled}
+        onLiveCliEnabled={toggleLiveCli}
         showcaseCycle={showcaseCycle}
         onShowcaseCycle={setShowcaseCycle}
         motionPaused={motionPaused}
@@ -2855,6 +2916,15 @@ function ArenaTile({ icon: Icon, label, value, unit = "", tone = "primary" }) {
   );
 }
 
+const VIEW_ICON_MAP = Object.freeze({
+  vibe: Flame,
+  pet: Bird,
+  matrix: Terminal,
+  pulse: Activity,
+  machines: Monitor,
+  chrono: Clock3,
+});
+
 function FloatingCapsule({
   open,
   view,
@@ -2872,14 +2942,7 @@ function FloatingCapsule({
   onToggleAudio,
   isKioskUa,
 }) {
-  const navItems = [
-    ["vibe", Flame],
-    ["pulse", Activity],
-    ["machines", Monitor],
-    ["pet", Bird],
-    ["chrono", Clock3],
-    ["matrix", Terminal],
-  ];
+  const navItems = VIEWS.map((id) => [id, VIEW_ICON_MAP[id] || Terminal]);
 
   return (
     <nav className={`floating-capsule ${open ? "is-open" : ""}`} aria-label="Desk cockpit controls">
@@ -2917,16 +2980,18 @@ function FloatingCapsule({
         </button>
         <button
           type="button"
-          className={`capsule-icon-btn ${autoDirector ? "is-on" : ""}`}
+          className={`capsule-pill-btn capsule-auto-btn ${autoDirector ? "is-on" : ""}`}
+          aria-pressed={autoDirector}
           onClick={onToggleAutoDirector}
           title="Toggle Auto-Director"
         >
-          <Sparkles size={15} />
+          AUTO
         </button>
         {!isKioskUa ? (
           <button
             type="button"
             className={`capsule-icon-btn ${audioEnabled ? "is-on" : ""}`}
+            aria-pressed={audioEnabled}
             onClick={onToggleAudio}
             title="Toggle telemetry audio"
           >
@@ -2955,14 +3020,7 @@ function BottomNav({
   onToggleAudio,
   isKioskUa,
 }) {
-  const items = [
-    ["vibe", Flame],
-    ["pulse", Activity],
-    ["machines", Monitor],
-    ["pet", Bird],
-    ["chrono", Clock3],
-    ["matrix", Terminal],
-  ];
+  const items = VIEWS.map((id) => [id, VIEW_ICON_MAP[id] || Terminal]);
   const displayStatus = connection === "live" ? status.overallStatus : "stale";
 
   return (
@@ -3034,6 +3092,8 @@ function GeekHudDialog({
   onImmersive,
   autoDirector,
   onAutoDirector,
+  liveCliEnabled,
+  onLiveCliEnabled,
   showcaseCycle,
   onShowcaseCycle,
   motionPaused,
@@ -3122,6 +3182,9 @@ function GeekHudDialog({
                 </button>
                 <button type="button" className={autoDirector ? "active" : ""} onClick={() => onAutoDirector(!autoDirector)}>
                   AUTO-DIRECTOR: {autoDirector ? "ON" : "OFF"}
+                </button>
+                <button type="button" className={liveCliEnabled ? "active" : ""} onClick={() => onLiveCliEnabled(!liveCliEnabled)}>
+                  LIVE CLI: {liveCliEnabled ? "ON" : "OFF"}
                 </button>
                 <button type="button" className={showcaseCycle ? "active" : ""} onClick={() => onShowcaseCycle(!showcaseCycle)}>
                   SHOWCASE: {showcaseCycle ? "ON" : "OFF"}

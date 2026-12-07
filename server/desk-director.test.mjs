@@ -23,7 +23,7 @@ nodeTest("normalizes legacy and current display views safely", () => {
   assert.equal(normalizeRequestedView("matrix"), "matrix");
   assert.equal(normalizeRequestedView("wall"), "matrix");
   assert.equal(normalizeRequestedView("unknown"), "vibe");
-  assert.equal(VIEWS.includes("matrix"), true);
+  assert.deepEqual(VIEWS, ["vibe", "pet", "matrix", "pulse", "machines", "chrono"]);
   assert.equal(VIEW_LABELS.matrix, "Matrix");
 });
 
@@ -112,6 +112,56 @@ nodeTest("auto-director switches between standby chrono, waiting preemption, and
       lastManualNavMs: 0,
     }),
     "pulse",
+  );
+
+  // Live CLI preempts to Matrix (unless disabled or waiting for user approval) and Matrix idles to Chrono
+  assert.equal(
+    decideDirectorView({
+      currentView: "vibe",
+      enabled: true,
+      hasWork: true,
+      hasLiveCli: true,
+      liveCliEnabled: true,
+      nowMs: now,
+      lastManualNavMs: now - 100_000,
+    }),
+    "matrix",
+  );
+  assert.equal(
+    decideDirectorView({
+      currentView: "vibe",
+      enabled: true,
+      hasWork: true,
+      hasLiveCli: true,
+      liveCliEnabled: false,
+      nowMs: now,
+      lastManualNavMs: now - 100_000,
+    }),
+    "vibe",
+  );
+  assert.equal(
+    decideDirectorView({
+      currentView: "matrix",
+      enabled: true,
+      hasWork: true,
+      hasLiveCli: true,
+      hasWaiting: true,
+      nowMs: now,
+      lastManualNavMs: now - 100_000,
+    }),
+    "pet",
+  );
+  assert.equal(
+    decideDirectorView({
+      currentView: "matrix",
+      enabled: true,
+      hasWork: false,
+      hasLiveCli: false,
+      idleSinceMs: now - 181_000,
+      nowMs: now,
+      lastManualNavMs: now - 100_000,
+    }),
+    "chrono",
   );
 });
 

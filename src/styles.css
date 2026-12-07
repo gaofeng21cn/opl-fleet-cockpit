@@ -439,7 +439,11 @@ button {
 }
 .util-icon { padding: 0 8px; }
 .util-pill.is-on,
-.util-icon.is-on { border-color: var(--primary); color: var(--primary); }
+.util-icon.is-on {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
 .freshness { display: inline-flex; align-items: center; gap: 8px; padding-left: 6px; border-left: 1px solid var(--line); }
 .transport-mini { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
 
@@ -461,6 +465,7 @@ button {
   background: var(--surface-glass);
   backdrop-filter: blur(14px);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+  max-width: calc(100vw - 12px);
 }
 .floating-capsule.is-open {
   opacity: 1;
@@ -490,7 +495,11 @@ button {
   color: var(--bg);
   background: var(--secondary);
 }
-.capsule-icon-btn.is-on { color: var(--primary); }
+.capsule-icon-btn.is-on {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent);
+}
 .capsule-sep { width: 1px; height: 18px; background: var(--line); }
 .capsule-pill-btn {
   height: 26px;
@@ -502,8 +511,16 @@ button {
   font-size: 10px;
   font-weight: 750;
   color: var(--text);
+  white-space: nowrap;
 }
 .capsule-pill-btn.accent { color: var(--primary); border-color: var(--chrono-active-border); }
+.capsule-auto-btn { color: var(--muted); }
+.capsule-auto-btn.is-on {
+  color: var(--bg);
+  background: var(--primary);
+  border-color: var(--primary);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--primary) 38%, transparent);
+}
 
 /* Toast */
 .desk-toast {
@@ -1849,9 +1866,9 @@ dialog.geek-hud-dialog::backdrop {
   .arena-tile-val small { font-size: 9.5px; }
 
   /* Capsule & HUD 640x360 */
-  .floating-capsule { bottom: 6px; padding: 5px 8px; gap: 6px; }
-  .capsule-views button, .capsule-icon-btn { width: 38px; height: 36px; }
-  .capsule-pill-btn { height: 36px; padding: 0 11px; font-size: 11px; }
+  .floating-capsule { bottom: 6px; padding: 5px 8px; gap: 5px; max-width: calc(100vw - 10px); }
+  .capsule-views button, .capsule-icon-btn { width: 35px; height: 34px; }
+  .capsule-pill-btn { height: 34px; padding: 0 9px; font-size: 10.5px; }
   dialog.geek-hud-dialog { width: min(96vw, 600px); max-height: 94dvh; }
   .hud-shell { padding: 9px 13px; gap: 7px; }
   .hud-header h2 { font-size: 13.5px; }
@@ -2129,6 +2146,9 @@ dialog.geek-hud-dialog::backdrop {
   border-color: color-mix(in srgb, var(--pane-accent) 48%, var(--line));
 }
 .mc-bsp-pane.is-waiting .mc-pane-card { border-color: var(--warn); }
+.mc-bsp-pane.is-failed .mc-pane-card {
+  border-color: var(--danger);
+}
 .mc-bsp-pane.is-pinned .mc-pane-card {
   border-color: var(--pane-accent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--pane-accent) 30%, transparent);
@@ -2147,6 +2167,7 @@ dialog.geek-hud-dialog::backdrop {
   transition: width 360ms linear;
 }
 .mc-bsp-pane.is-waiting .mc-pane-bar i { background: var(--warn); }
+.mc-bsp-pane.is-failed .mc-pane-bar i { background: var(--danger); }
 .mc-bsp-pane.is-lingering .mc-pane-bar i { background: var(--muted); }
 .mc-pane-head {
   display: flex;
@@ -2189,6 +2210,15 @@ dialog.geek-hud-dialog::backdrop {
 .mc-badge-node:hover {
   color: var(--pane-accent);
 }
+.mc-pane-cmd {
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 240px;
+}
 .mc-badge-state {
   font-size: 8.5px;
   font-weight: 600;
@@ -2199,6 +2229,8 @@ dialog.geek-hud-dialog::backdrop {
   flex-shrink: 0;
 }
 .mc-badge-state.work { color: var(--pane-accent); border-color: color-mix(in srgb, var(--pane-accent) 60%, transparent); }
+.mc-badge-state.ok { color: var(--primary); border-color: var(--primary); }
+.mc-badge-state.err { color: var(--danger); border-color: var(--danger); }
 .mc-badge-state.wait { color: var(--warn); border-color: var(--warn); }
 .mc-badge-state.linger { color: var(--muted); border-color: var(--line); }
 .mc-badge-state.pin { color: var(--secondary); border-color: var(--secondary); }
@@ -2303,6 +2335,9 @@ dialog.geek-hud-dialog::backdrop {
   .mc-stat-cache { display: none; }
   .mc-mode-btn { font-size: 8.5px; padding: 1px 5px; }
   .mc-pane-head { padding: 3px 6px; }
+  .mc-pane-cmd { max-width: 118px; font-size: 9px; }
   .mc-pane-body { padding: 4px 6px; font-size: 9.5px; line-height: 1.35; }
+  .mc-bsp-pane.is-cli .mc-pane-body { padding: 5px 7px; font-size: 10.5px; line-height: 1.38; }
+  .mc-bsp-pane.is-cli .mc-term-line { white-space: pre-wrap; word-break: break-word; }
   .mc-pane-foot { padding: 2px 6px; font-size: 8.5px; }
 }

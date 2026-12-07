@@ -40,6 +40,7 @@ remain available for persistent observation and detailed trends.
 Display clients may also subscribe to `GET /api/v1/events` (`text/event-stream`),
 which emits real-time `status` events (the same sanitized `/api/v1/status`
 payload including `daily` burn/peak/streak rollups and `harnesses` breakdowns)
+and optional in-memory `matrix` live CLI terminal snapshots (`GET /api/v1/matrix/live`)
 with automatic polling fallback when streaming is unavailable.
 
 ## Push request
@@ -269,7 +270,23 @@ persistent state.
 ## Privacy Contract
 
 Agents must not send prompts, responses, session identifiers, repository paths,
-or other conversation content. The only accepted file content is the validated
-pet `spritesheet.webp` whose hash is declared by the pet manifest. The server
-stores only its explicit normalized snapshot allowlist and that content-addressed
-image. Snapshot extensions are discarded at the normalization boundary.
+or other conversation content in telemetry snapshots. The only accepted file
+content is the validated pet `spritesheet.webp` whose hash is declared by the
+pet manifest. The server stores only its explicit normalized snapshot allowlist
+and that content-addressed image. Snapshot extensions are discarded at the
+normalization boundary.
+
+## Optional In-Memory Live Matrix CLI Stream
+
+Trusted LAN deployments may relay secret-redacted real CLI execution streams from
+`OPL Fleet Host` (`matrix-bus`) into the Gateway for display on the `Matrix` view:
+
+```http
+POST /api/v1/agents/{machineId}/matrix
+Authorization: Bearer <AGENT_PUSH_TOKEN>   # or AmbientKey {machineId} + P-256 signature headers
+Content-Type: application/json
+```
+
+- Controlled by `MATRIX_LIVE_STREAM_ENABLED` (default `true` for trusted LANs; set `false` to disable ingestion and project `{ "enabled": false, "panes": [] }`).
+- Clients may also read the current projection at `GET /api/v1/matrix/live` or subscribe via `event: matrix` on `GET /api/v1/events`.
+- **In-memory only**: live CLI panes and lines live strictly in a bounded ring buffer (`server/matrix-live-store.mjs`) with automatic secret redaction, ANSI tone stripping, and post-completion expiry. They are **never** persisted to `/data/state.json`.

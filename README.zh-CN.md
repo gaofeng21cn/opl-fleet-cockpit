@@ -92,7 +92,7 @@ Gateway 拥有遥测聚合、持久化、发现和展示；Fleet registry、poli
 提示词、回复、session 标识、仓库路径及凭据不属于遥测合同。桌面上报端完成一次设备批准后，
 使用各自密钥签名快照。
 
-Gateway 容器包含服务端和浏览器显示端，支持通过 SSE（`/api/v1/events`）实时推送状态，并提供六大桌面仪视图（含与四套主题一一配对且全量同化色板质感的 `Hive`/`Piglets`/`Fleet`/`Reactor` 四大精选 `Vibe` 舞台、双通道 `Pulse` 示波器、`Machines`、嵌入程序化像素算力工位且保留各节点专属物种身份的多幕 `Pet` 伴侣、待机 `Chrono` 时钟/统计墙，以及科幻黑客动态 BSP 分屏与轨道雷达 `Matrix` 视图）；每台电脑各自的伴侣宠物（含 `v1` 9 行与 `v2` 11 行图集）均保留独立形象并启用防跨行叠影与逐格基线稳像的流畅多工位编排，内置 `Ledger Owl` 与 `循循（xunxun）` 默认通过零 WebGL 的 Canvas 2D 分层偶动画驱动（严格恒定体积、4 套像素锁定表情、着地巡逻与工位反光，并保留序列帧自动降级），仅未配置本地宠物的无头节点自动配备内置默认伴侣。Android 与 iOS 均可发现 Gateway（Fleet）或单台局域网 Agent（Direct）；Direct 不需要 Gateway。Prometheus 和 Home Assistant 是下游消费者。
+Gateway 容器包含服务端和浏览器显示端，支持通过 SSE（`/api/v1/events`）实时推送状态，并提供按认知路径排布的六大桌面视图（含与四套主题一一配对且全量同化色板质感的 `Hive`/`Piglets`/`Fleet`/`Reactor` 四大精选 `Vibe` 舞台、嵌入程序化像素算力工位且保留各节点专属物种身份的多幕 `Pet` 伴侣、融合同源脱敏真实命令行输出与聚合指标流及轨道雷达的 `Matrix` 视图、双通道 `Pulse` 示波器、`Machines` 以及待机 `Chrono` 时钟/统计墙）；每台电脑各自的伴侣宠物（含 `v1` 9 行与 `v2` 11 行图集）均保留独立形象并启用防跨行叠影与逐格基线稳像的流畅多工位编排，内置 `Ledger Owl` 与 `循循（xunxun）` 默认通过零 WebGL 的 Canvas 2D 分层偶动画驱动（严格恒定体积、4 套像素锁定表情、着地巡逻与工位反光，并保留序列帧自动降级），仅未配置本地宠物的无头节点自动配备内置默认伴侣。Android 与 iOS 均可发现 Gateway（Fleet）或单台局域网 Agent（Direct）；Direct 不需要 Gateway。Prometheus 和 Home Assistant 是下游消费者。
 
 ## 安装入口
 
