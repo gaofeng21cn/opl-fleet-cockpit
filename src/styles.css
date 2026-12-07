@@ -2093,6 +2093,7 @@ dialog.geek-hud-dialog::backdrop {
   width: 100%;
   height: 100%;
   padding: 4px;
+  overflow: hidden;
 }
 .mc-bsp-pane {
   position: absolute;
@@ -2337,7 +2338,139 @@ dialog.geek-hud-dialog::backdrop {
   .mc-pane-head { padding: 3px 6px; }
   .mc-pane-cmd { max-width: 118px; font-size: 9px; }
   .mc-pane-body { padding: 4px 6px; font-size: 9.5px; line-height: 1.35; }
-  .mc-bsp-pane.is-cli .mc-pane-body { padding: 5px 7px; font-size: 10.5px; line-height: 1.38; }
-  .mc-bsp-pane.is-cli .mc-term-line { white-space: pre-wrap; word-break: break-word; }
+  .matrix-bsp-layer[data-pane-density="normal"] .mc-bsp-pane.is-cli .mc-pane-body { padding: 5px 7px; font-size: 10.5px; line-height: 1.38; }
+  .matrix-bsp-layer[data-pane-density="normal"] .mc-bsp-pane.is-cli .mc-term-line { white-space: pre-wrap; word-break: break-word; }
   .mc-pane-foot { padding: 2px 6px; font-size: 8.5px; }
+}
+
+/* Dense BSP tiling (3-5 panes) & Ultra tiling (6+ panes): shrink typography/chrome so busy walls fit cleanly without outer scrolling */
+.matrix-bsp-layer[data-pane-density="dense"] {
+  padding: 2px;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-bsp-pane {
+  padding: 2px;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-pane-head {
+  padding: 2px 5px;
+  gap: 4px;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-badge-harness {
+  font-size: 8px;
+  padding: 0 4px;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-badge-node {
+  font-size: 9px;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-pane-cmd {
+  max-width: 108px;
+  font-size: 8.5px;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-badge-state {
+  font-size: 7.5px;
+  padding: 0 3px;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-pane-kpis {
+  font-size: 9px;
+  gap: 4px;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-pane-body {
+  padding: 3px 5px;
+  font-size: 8.5px;
+  line-height: 1.26;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-pane-foot {
+  padding: 1.5px 5px;
+  font-size: 7.5px;
+}
+.matrix-bsp-layer[data-pane-density="dense"] .mc-bsp-pane.is-cli .mc-term-line,
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-bsp-pane.is-cli .mc-term-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.matrix-bsp-layer[data-pane-density="ultra"] {
+  padding: 2px;
+}
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-bsp-pane {
+  padding: 1.5px;
+}
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-pane-card {
+  border-radius: 3px;
+}
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-pane-head {
+  padding: 1.5px 4px;
+  gap: 3px;
+}
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-badge-harness {
+  font-size: 7px;
+  padding: 0 3px;
+}
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-badge-node {
+  font-size: 8px;
+}
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-pane-cmd,
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-pin-btn,
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-pane-foot {
+  display: none;
+}
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-badge-state {
+  font-size: 7px;
+  padding: 0 3px;
+}
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-pane-kpis {
+  font-size: 8px;
+  gap: 3px;
+}
+.matrix-bsp-layer[data-pane-density="ultra"] .mc-pane-body {
+  padding: 2px 4px;
+  font-size: 7.5px;
+  line-height: 1.18;
+}
+
+@media (max-width: 720px) {
+  .matrix-bsp-layer[data-pane-density="dense"] .mc-pane-body {
+    font-size: 8px;
+    line-height: 1.22;
+  }
+  .matrix-bsp-layer[data-pane-density="ultra"] .mc-pane-body {
+    font-size: 7px;
+    line-height: 1.16;
+  }
+}
+
+@supports (container-type: size) {
+  .mc-bsp-pane {
+    container-type: size;
+    container-name: bsp-pane;
+  }
+  @container bsp-pane (max-width: 240px) {
+    .mc-pane-cmd,
+    .mc-kpi-sess,
+    .mc-pin-btn {
+      display: none;
+    }
+  }
+  @container bsp-pane (max-height: 120px) {
+    .mc-pane-foot {
+      display: none;
+    }
+    .mc-pane-head {
+      padding: 1.5px 4px;
+    }
+  }
+  @container bsp-pane (max-width: 190px) {
+    .mc-pane-card > .mc-pane-body {
+      font-size: clamp(6.5px, 4.2cqi, 8px);
+      line-height: 1.18;
+      padding: 2px 4px;
+    }
+  }
+  @container bsp-pane (max-height: 95px) {
+    .mc-pane-card > .mc-pane-body {
+      font-size: clamp(6.5px, 4.2cqi, 8px);
+      line-height: 1.18;
+      padding: 2px 4px;
+    }
+  }
 }

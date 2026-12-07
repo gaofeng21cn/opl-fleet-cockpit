@@ -1,7 +1,7 @@
-const MAX_PANES = 16;
+const MAX_PANES = 64;
 const MAX_LINES_PER_PANE = 120;
 const MAX_LINE_LENGTH = 480;
-const MAX_EVENTS_PER_INGEST = 64;
+const MAX_EVENTS_PER_INGEST = 128;
 const STALE_RUNNING_MS = 180_000;
 const FINISHED_LINGER_MS = 12_000;
 
@@ -378,6 +378,7 @@ export class MatrixLiveStore {
           durationMs: pane.durationMs,
           peakRssMb: pane.peakRssMb,
           woken: pane.woken,
+          lingerRemainingMs: pane.expiresAtMs !== null ? Math.max(0, pane.expiresAtMs - nowMs) : null,
           lineCount: pane.lineCount,
           lines: displayLines,
         };
