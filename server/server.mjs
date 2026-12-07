@@ -32,7 +32,7 @@ import {
   KIOSK_UPDATE_PATH,
   KioskReleaseStore,
 } from "./kiosk-release.mjs";
-import { sendBody } from "./http-response.mjs";
+import { sendBody, staticAssetCacheControl } from "./http-response.mjs";
 import {
   readUiRevision,
   UI_REVISION_PATH,
@@ -845,11 +845,10 @@ async function serveApp(pathname, request, response, headOnly) {
     fileStat = await stat(path);
   }
   const ext = extname(path);
-  const isHtml = ext === ".html";
   const etag = `W/"${fileStat.size.toString(16)}-${Math.trunc(fileStat.mtimeMs).toString(16)}"`;
   const headers = {
     "content-type": contentTypes.get(ext) || "application/octet-stream",
-    "cache-control": isHtml ? "no-cache" : "public, max-age=31536000, immutable",
+    "cache-control": staticAssetCacheControl(path === join(dist, "index.html") ? "index.html" : relative),
     etag,
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",

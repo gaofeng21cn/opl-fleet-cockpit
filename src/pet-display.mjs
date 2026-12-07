@@ -8,12 +8,14 @@ export const DEFAULT_V2_PET_HASH = "e90f5ed1271bc6de6614b2998dea788fb6a0fb3ca988
 export const DEFAULT_V2_PET_URL = "/pets/ledger-owl/spritesheet-v2.webp";
 export const DEFAULT_OWL_PUPPET_RIG_URL = "/pets/ledger-owl/puppet-rig.json";
 export const DEFAULT_OWL_PUPPET_ATLAS_URL = "/pets/ledger-owl/puppet-atlas.webp";
+export const OWL_PUPPET_ASSET_REV = "v1";
 export const BAKED_OWL_PUPPET_V2_HASH = "d132ae2ddff5cb009247d24b4fdd902d8eac895e97bfcb7ff198595cf5b40675";
 export const XUNXUN_PET_ID = "xunxun";
 export const XUNXUN_PET_HASH = "186ec54a0c48e7c2a3f26e69fee8af09ed3f9dbef662b62f749692ee2768635a";
 export const BAKED_XUNXUN_PUPPET_V2_HASH = "843564f5e85643200da1afe33528c1be110c11bbf70ad2867b3624ebe4cf0a6b";
 export const DEFAULT_XUNXUN_PUPPET_RIG_URL = "/pets/xunxun/puppet-rig.json";
 export const DEFAULT_XUNXUN_PUPPET_ATLAS_URL = "/pets/xunxun/puppet-atlas.webp";
+export const XUNXUN_PUPPET_ASSET_REV = "v2-d337cb12";
 const CONTENT_ADDRESSED_URL = /^\/api\/v1\/pets\/[a-f0-9]{64}(?:\.webp)?$/;
 const BUNDLED_PET_URLS = new Set([LEGACY_PET_URL, DEFAULT_V2_PET_URL]);
 const CODEX_IDLE_DURATION_SCALE = 6;
@@ -129,20 +131,24 @@ export function resolvePetPuppetPresentation(pet, { baseUrl } = {}) {
       ? String(import.meta.env.BASE_URL).replace(/\/$/, "")
       : "");
 
+  const isRelativeBundle = resolvedBase === ".";
+
   if (isBundledXunxun(pet)) {
+    const query = isRelativeBundle ? "" : `?v=${XUNXUN_PUPPET_ASSET_REV}`;
     return {
       enabled: true,
       species: XUNXUN_PET_ID,
-      rigUrl: `${resolvedBase}${DEFAULT_XUNXUN_PUPPET_RIG_URL}`,
-      atlasUrl: `${resolvedBase}${DEFAULT_XUNXUN_PUPPET_ATLAS_URL}`,
+      rigUrl: `${resolvedBase}${DEFAULT_XUNXUN_PUPPET_RIG_URL}${query}`,
+      atlasUrl: `${resolvedBase}${DEFAULT_XUNXUN_PUPPET_ATLAS_URL}${query}`,
     };
   }
   if (isBundledLedgerOwl(pet)) {
+    const query = isRelativeBundle ? "" : `?v=${OWL_PUPPET_ASSET_REV}`;
     return {
       enabled: true,
       species: DEFAULT_V2_PET_ID,
-      rigUrl: `${resolvedBase}${DEFAULT_OWL_PUPPET_RIG_URL}`,
-      atlasUrl: `${resolvedBase}${DEFAULT_OWL_PUPPET_ATLAS_URL}`,
+      rigUrl: `${resolvedBase}${DEFAULT_OWL_PUPPET_RIG_URL}${query}`,
+      atlasUrl: `${resolvedBase}${DEFAULT_OWL_PUPPET_ATLAS_URL}${query}`,
     };
   }
   return { enabled: false, species: null, rigUrl: null, atlasUrl: null };

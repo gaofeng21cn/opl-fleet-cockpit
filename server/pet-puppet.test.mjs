@@ -9,10 +9,13 @@ import {
   DEFAULT_V2_PET_HASH,
   DEFAULT_XUNXUN_PUPPET_ATLAS_URL,
   DEFAULT_XUNXUN_PUPPET_RIG_URL,
+  OWL_PUPPET_ASSET_REV,
   XUNXUN_PET_HASH,
+  XUNXUN_PUPPET_ASSET_REV,
   resolveDisplayPet,
   resolvePetPuppetPresentation,
 } from "../src/pet-display.mjs";
+import { staticAssetCacheControl } from "./http-response.mjs";
 import {
   buildNaturalPetTimeline,
   computeSpriteCellStabilization,
@@ -90,8 +93,8 @@ test("resolvePetPuppetPresentation enables 2D puppet only for bundled Ledger Owl
 
   const webPuppet = resolvePetPuppetPresentation(defaultHost.pet, { baseUrl: "/" });
   assert.equal(webPuppet.enabled, true);
-  assert.equal(webPuppet.rigUrl, DEFAULT_OWL_PUPPET_RIG_URL);
-  assert.equal(webPuppet.atlasUrl, DEFAULT_OWL_PUPPET_ATLAS_URL);
+  assert.equal(webPuppet.rigUrl, `${DEFAULT_OWL_PUPPET_RIG_URL}?v=${OWL_PUPPET_ASSET_REV}`);
+  assert.equal(webPuppet.atlasUrl, `${DEFAULT_OWL_PUPPET_ATLAS_URL}?v=${OWL_PUPPET_ASSET_REV}`);
 
   const androidPuppet = resolvePetPuppetPresentation(defaultHost.pet, { baseUrl: "./" });
   assert.equal(androidPuppet.enabled, true);
@@ -283,8 +286,8 @@ test("bundled Xunxun (循循) 2D cutout puppet atlas, rig, routing, and hopper p
   const webPuppet = resolvePetPuppetPresentation(liveXunxun, { baseUrl: "/" });
   assert.equal(webPuppet.enabled, true);
   assert.equal(webPuppet.species, "xunxun");
-  assert.equal(webPuppet.rigUrl, DEFAULT_XUNXUN_PUPPET_RIG_URL);
-  assert.equal(webPuppet.atlasUrl, DEFAULT_XUNXUN_PUPPET_ATLAS_URL);
+  assert.equal(webPuppet.rigUrl, `${DEFAULT_XUNXUN_PUPPET_RIG_URL}?v=${XUNXUN_PUPPET_ASSET_REV}`);
+  assert.equal(webPuppet.atlasUrl, `${DEFAULT_XUNXUN_PUPPET_ATLAS_URL}?v=${XUNXUN_PUPPET_ASSET_REV}`);
   assert.equal(inferPetArchetype(liveXunxun), "hopper");
 
   const androidPuppet = resolvePetPuppetPresentation(liveXunxun, { baseUrl: "./" });
@@ -317,4 +320,12 @@ test("bundled Xunxun (循循) 2D cutout puppet atlas, rig, routing, and hopper p
   const reduced = sampleXunxunPuppetPose(2_000, { state: "running", reduceMotion: true });
   assert.equal(reduced.rootX, 0);
   assert.equal(reduced.rootY, 0);
+});
+
+test("staticAssetCacheControl marks only hashed Vite assets immutable and disables immutable caching for mutable pet files", () => {
+  assert.equal(staticAssetCacheControl("assets/index-abc123.js"), "public, max-age=31536000, immutable");
+  assert.equal(staticAssetCacheControl("/assets/index-abc123.css"), "public, max-age=31536000, immutable");
+  assert.equal(staticAssetCacheControl("pets/xunxun/puppet-atlas.webp"), "no-cache");
+  assert.equal(staticAssetCacheControl("pets/xunxun/puppet-rig.json"), "no-cache");
+  assert.equal(staticAssetCacheControl("index.html"), "no-cache");
 });
