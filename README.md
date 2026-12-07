@@ -110,7 +110,7 @@ ambient awareness to live execution and diagnostics (`Vibe` with curated
 themes, per-host species-aware multi-act `Pet` framed by a procedural pixel-art
 telemetry workbench, `Matrix` combining secret-redacted same-source live CLI
 terminal streams with allowlisted telemetry wall & orbital radar fallback,
-`Pulse` dual-channel oscilloscope, `Machines`, and standby `Chrono` clock/arena). Every computer preserves its own configured
+`Pulse` dual-channel oscilloscope, `Machines`, and standby `Chrono` clock/arena). Whichever screen you select stays pinned across live CLI activity, waiting alerts, and reloads (surfacing `WAIT` and `CLI ×N` via non-intrusive clickable pills), while optional `AUTO` burn-in standby borrows `Chrono` after prolonged fleet-wide silence and wakes directly back to your pinned screen. Every computer preserves its own configured
 pet identity (`v1` 9-row or `v2` 11-row) with anti-ghosting frame transitions,
 per-cell baseline stabilization, and smooth multi-station choreography, while
 built-in `Ledger Owl` and `Xunxun` (`循循`) hosts render via lightweight Canvas 2D
