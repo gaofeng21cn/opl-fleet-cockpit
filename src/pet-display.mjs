@@ -8,16 +8,39 @@ export const DEFAULT_V2_PET_HASH = "e90f5ed1271bc6de6614b2998dea788fb6a0fb3ca988
 export const DEFAULT_V2_PET_URL = "/pets/ledger-owl/spritesheet-v2.webp";
 export const DEFAULT_OWL_PUPPET_RIG_URL = "/pets/ledger-owl/puppet-rig.json";
 export const DEFAULT_OWL_PUPPET_ATLAS_URL = "/pets/ledger-owl/puppet-atlas.webp";
-export const OWL_PUPPET_ASSET_REV = "v1";
-export const BAKED_OWL_PUPPET_V2_HASH = "d132ae2ddff5cb009247d24b4fdd902d8eac895e97bfcb7ff198595cf5b40675";
+export const OWL_PUPPET_ASSET_REV = "v2-f9fb297e";
+export const BAKED_OWL_PUPPET_V2_LEGACY_HASH = "d132ae2ddff5cb009247d24b4fdd902d8eac895e97bfcb7ff198595cf5b40675";
 export const BAKED_OWL_PUPPET_V2_CLOUD_HASH = "c61a30ba8a1b2ee04df5fb0238d49e62865bca8e43f4035bf308ef2b62a505c7";
+export const BAKED_OWL_PUPPET_V2_HASH = "f9fb297e6e22c1b655c88e490b8e9bc268730df5e67fd810f6fc53782786ffe6";
+export const BAKED_OWL_PUPPET_V3_CLOUD_RAW_HASH = "f3c549985f23b956f7b514f411db6aec9aca8b1b3fa44f863e3a65ec535226e1";
+export const GAOFENG_CLOUD_OWL_PET_ID = "pet_6b120c797ae88191bc3ab4286d8ef719";
 export const XUNXUN_PET_ID = "xunxun";
 export const XUNXUN_PET_HASH = "186ec54a0c48e7c2a3f26e69fee8af09ed3f9dbef662b62f749692ee2768635a";
-export const BAKED_XUNXUN_PUPPET_V2_HASH = "843564f5e85643200da1afe33528c1be110c11bbf70ad2867b3624ebe4cf0a6b";
+export const BAKED_XUNXUN_PUPPET_V2_LEGACY_HASH = "843564f5e85643200da1afe33528c1be110c11bbf70ad2867b3624ebe4cf0a6b";
 export const BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH = "733f28fce94b0389a4ebab332a732251c702e9309dcb1a60d186f274077fad6a";
+export const BAKED_XUNXUN_PUPPET_V2_HASH = "b3616ca0e3af1f991e3d0b98a0c9ec4feea71547ab4c40f0474094de3be0680c";
+export const BAKED_XUNXUN_PUPPET_V3_CLOUD_RAW_HASH = "a2c967006517a7d786ebf52f8f21e76492e07e7e78b5fc236a94b6c2e5ac7d0f";
+export const SHUTING_CLOUD_XUNXUN_PET_ID = "pet_6abd1099b800819187988a1952bc96b7";
 export const DEFAULT_XUNXUN_PUPPET_RIG_URL = "/pets/xunxun/puppet-rig.json";
 export const DEFAULT_XUNXUN_PUPPET_ATLAS_URL = "/pets/xunxun/puppet-atlas.webp";
-export const XUNXUN_PUPPET_ASSET_REV = "v2-d337cb12";
+export const XUNXUN_PUPPET_ASSET_REV = "v3-b3616ca0";
+
+const KNOWN_OWL_PUPPET_HASHES = new Set([
+  LEGACY_PET_HASH,
+  DEFAULT_V2_PET_HASH,
+  BAKED_OWL_PUPPET_V2_LEGACY_HASH,
+  BAKED_OWL_PUPPET_V2_CLOUD_HASH,
+  BAKED_OWL_PUPPET_V2_HASH,
+  BAKED_OWL_PUPPET_V3_CLOUD_RAW_HASH,
+]);
+
+const KNOWN_XUNXUN_PUPPET_HASHES = new Set([
+  XUNXUN_PET_HASH,
+  BAKED_XUNXUN_PUPPET_V2_LEGACY_HASH,
+  BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH,
+  BAKED_XUNXUN_PUPPET_V2_HASH,
+  BAKED_XUNXUN_PUPPET_V3_CLOUD_RAW_HASH,
+]);
 const CONTENT_ADDRESSED_URL = /^\/api\/v1\/pets\/[a-f0-9]{64}(?:\.webp)?$/;
 const BUNDLED_PET_URLS = new Set([LEGACY_PET_URL, DEFAULT_V2_PET_URL]);
 const CODEX_IDLE_DURATION_SCALE = 6;
@@ -100,15 +123,12 @@ function isLegacyBundledOwl(pet) {
 }
 
 function isBundledLedgerOwl(pet) {
-  if (!pet || String(pet.id || "").toLowerCase() !== DEFAULT_V2_PET_ID) return false;
+  if (!pet) return false;
+  const id = String(pet.id || "").trim().toLowerCase();
   const hash = String(pet.assetHash || "").trim().toLowerCase() || null;
-  if (
-    !hash ||
-    hash === DEFAULT_V2_PET_HASH ||
-    hash === LEGACY_PET_HASH ||
-    hash === BAKED_OWL_PUPPET_V2_HASH ||
-    hash === BAKED_OWL_PUPPET_V2_CLOUD_HASH
-  ) {
+  if (hash && KNOWN_OWL_PUPPET_HASHES.has(hash)) return true;
+  if (id !== DEFAULT_V2_PET_ID && id !== GAOFENG_CLOUD_OWL_PET_ID) return false;
+  if (!hash || KNOWN_OWL_PUPPET_HASHES.has(hash)) {
     return true;
   }
   const url = String(pet.assetUrl || "");
@@ -120,9 +140,9 @@ function isBundledXunxun(pet) {
   const id = String(pet.id || "").trim().toLowerCase();
   const displayName = String(pet.displayName || "").trim();
   const hash = String(pet.assetHash || "").trim().toLowerCase();
-  if (hash === XUNXUN_PET_HASH || hash === BAKED_XUNXUN_PUPPET_V2_HASH || hash === BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH) return true;
-  if (id === XUNXUN_PET_ID || displayName === "循循") {
-    return !hash || hash === XUNXUN_PET_HASH || hash === BAKED_XUNXUN_PUPPET_V2_HASH || hash === BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH;
+  if (KNOWN_XUNXUN_PUPPET_HASHES.has(hash)) return true;
+  if (id === XUNXUN_PET_ID || id === SHUTING_CLOUD_XUNXUN_PET_ID || displayName === "循循") {
+    return !hash || KNOWN_XUNXUN_PUPPET_HASHES.has(hash);
   }
   return false;
 }

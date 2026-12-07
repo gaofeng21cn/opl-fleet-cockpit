@@ -1,11 +1,11 @@
 {
-  "version": 2,
+  "version": 3,
   "species": "xunxun",
   "atlasWidth": 1024,
   "atlasHeight": 512,
   "logicalWidth": 360,
   "logicalHeight": 496,
-  "groundY": 474,
+  "groundY": 471,
   "centerX": 180,
   "parts": {
     "head_neutral": {
@@ -85,16 +85,16 @@
       "y": 204,
       "w": 68,
       "h": 122,
-      "pivotX": 0.56,
-      "pivotY": 0.12
+      "pivotX": 0.55,
+      "pivotY": 0.14
     },
     "arm_l": {
       "x": 416,
       "y": 204,
       "w": 68,
       "h": 122,
-      "pivotX": 0.44,
-      "pivotY": 0.12
+      "pivotX": 0.45,
+      "pivotY": 0.14
     },
     "foot_r": {
       "x": 504,
@@ -115,61 +115,82 @@
   },
   "joints": {
     "tail": {
-      "x": 210,
-      "y": 374,
-      "scale": 0.78,
-      "restRot": 0.08
+      "x": 216,
+      "y": 369,
+      "scale": 0.84,
+      "restRot": 0.14
     },
     "foot_r": {
-      "x": 150,
-      "y": 412,
-      "scale": 0.95
+      "x": 153,
+      "y": 410,
+      "scale": 0.96,
+      "restRot": 0.035
     },
     "foot_l": {
-      "x": 208,
-      "y": 413,
-      "scale": 0.93
+      "x": 205,
+      "y": 411,
+      "scale": 0.95,
+      "restRot": -0.035
     },
     "torso": {
       "x": 180,
-      "y": 390,
+      "y": 393,
       "scale": 0.8
     },
     "arm_r": {
-      "x": 147,
-      "y": 298,
+      "x": 152,
+      "y": 302,
       "scale": 0.74,
-      "restRot": -0.06
+      "restRot": -0.05
     },
     "arm_l": {
-      "x": 213,
-      "y": 298,
+      "x": 208,
+      "y": 302,
       "scale": 0.74,
-      "restRot": 0.06
+      "restRot": 0.05
     },
     "ribbon": {
-      "x": 213,
+      "x": 209,
       "y": 284,
-      "scale": 0.7,
-      "restRot": 0.04
+      "scale": 0.72,
+      "restRot": -0.06
     },
     "head": {
       "x": 180,
-      "y": 274,
+      "y": 276,
       "scale": 0.87
     },
     "ear_r": {
-      "dx": -25,
-      "dy": -93,
+      "dx": -21,
+      "dy": -89,
       "scale": 0.85,
-      "restRot": -0.05
+      "restRot": -0.04
     },
     "ear_l": {
-      "dx": 27,
-      "dy": -93,
+      "dx": 22,
+      "dy": -88,
       "scale": 0.85,
-      "restRot": 0.17
+      "restRot": 0.23
     }
   },
-  "glowAnchors": {}
+  "glowAnchors": {
+    "collar": {
+      "bone": "torso",
+      "dx": 4,
+      "dy": -96,
+      "r": 34
+    },
+    "cheek_r": {
+      "bone": "head",
+      "dx": -34,
+      "dy": -42,
+      "r": 20
+    },
+    "cheek_l": {
+      "bone": "head",
+      "dx": 28,
+      "dy": -42,
+      "r": 20
+    }
+  }
 }

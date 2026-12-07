@@ -484,7 +484,7 @@ def main() -> None:
 
     # Logical coordinate space: 360 x 404, floor strictly at y = 382, generous 18px ear headroom!
     rig = {
-        "version": 1,
+        "version": 2,
         "species": "ledger-owl",
         "atlasWidth": AW,
         "atlasHeight": AH,
@@ -494,13 +494,13 @@ def main() -> None:
         "centerX": 180,
         "parts": rig_parts,
         "joints": {
-            "foot_r": {"x": 146, "y": 302, "scale": 0.92},
-            "foot_l": {"x": 214, "y": 302, "scale": 0.92},
-            "torso":  {"x": 180, "y": 328, "scale": 0.96},
-            "wing_r": {"x": 114, "y": 212, "scale": 0.86, "restRot": -1.12},
-            "wing_l": {"x": 272, "y": 266, "scale": 0.66, "restRot": 0.22},
-            "ledger": {"x": 252, "y": 276, "scale": 0.64, "restRot": 0.26},
-            "head":   {"x": 180, "y": 196, "scale": 0.96},
+            "foot_r": {"x": 145, "y": 299, "scale": 0.92, "restRot": 0.048},
+            "foot_l": {"x": 215, "y": 300, "scale": 0.92, "restRot": -0.042},
+            "torso":  {"x": 180, "y": 329, "scale": 0.96},
+            "wing_r": {"x": 118, "y": 214, "scale": 0.86, "restRot": -1.08},
+            "wing_l": {"x": 269, "y": 263, "scale": 0.66, "restRot": 0.28},
+            "ledger": {"x": 250, "y": 274, "scale": 0.64, "restRot": 0.22},
+            "head":   {"x": 180, "y": 198, "scale": 0.96},
         },
         "glowAnchors": {
             "core":     {"bone": "torso",  "dx": 0,   "dy": -74, "r": 28},

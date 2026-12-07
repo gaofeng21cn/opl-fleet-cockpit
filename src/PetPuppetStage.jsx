@@ -59,6 +59,16 @@ function drawRadialGlow(ctx, x, y, radius, rgb, alpha) {
   ctx.fill();
 }
 
+function drawLensOpticGlint(ctx, x, y, radius, gazeX, gazeY, alpha) {
+  if (alpha <= 0.02) return;
+  const gx = x + (gazeX || 0) * radius * 0.24 - radius * 0.22;
+  const gy = y + (gazeY || 0) * radius * 0.20 - radius * 0.24;
+  ctx.fillStyle = `rgba(232, 252, 255, ${Math.min(0.85, alpha).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(gx, gy, Math.max(1.8, radius * 0.15), 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function paintSleepZzz(ctx, headX, headY, phase) {
   if (phase < 0) return;
   ctx.save();
@@ -69,9 +79,9 @@ function paintSleepZzz(ctx, headX, headY, phase) {
     const p = (phase + i * 0.33) % 1;
     const alpha = Math.sin(p * Math.PI) * 0.72;
     if (alpha <= 0.02) continue;
-    const zx = headX + 66 + Math.sin(p * Math.PI * 2 + i) * 10 + p * 26;
-    const zy = headY - 92 - p * 68;
-    const sc = 0.68 + p * 0.46;
+    const zx = headX + 62 + Math.sin(p * Math.PI * 2 + i) * 9 + p * 24;
+    const zy = headY - 88 - p * 64;
+    const sc = 0.68 + p * 0.44;
     ctx.save();
     ctx.translate(zx, zy);
     ctx.scale(sc, sc);
@@ -89,17 +99,18 @@ const SMOOTH_KEYS = [
   "earRRot", "earLRot",
   "armRRot", "armRY", "armLRot", "armLY",
   "tailRot", "ribbonRot",
-  "wingRRot", "wingRY", "wingLRot", "wingLY",
+  "wingRRot", "wingRY", "wingLX", "wingLY", "wingLRot",
   "ledgerX", "ledgerY", "ledgerRot", "ledgerScale",
-  "footRY", "footRRot", "footLY", "footLRot",
+  "footRX", "footRY", "footRRot", "footLX", "footLY", "footLRot",
+  "gazeX", "gazeY",
   "shadowScale", "shadowAlpha",
 ];
 
 /**
  * Zero-dependency 2D Layered Cutout Puppet stage for OPL Fleet Cockpit.
  * Renders studio 2.5D painterly layers on a crisp Retina Canvas 2D surface with
- * strictly constant character volume, grounded talons, natural blinks/expressions,
- * smooth state transitions, and live telemetry glow fused into the pixel workbench.
+ * strictly constant character volume, desk-aligned grounding across 640x360 Kiosk & Desktop,
+ * natural blinks/expressions, smooth state transitions, and live telemetry glow.
  */
 export function PetPuppetStage({
   pet,
@@ -168,7 +179,7 @@ export function PetPuppetStage({
     };
   }, [atlasUrl, rigUrl]);
 
-  // Subtle stage-wide pointer awareness for natural owl gaze tilt
+  // Subtle stage-wide pointer awareness for natural companion gaze & ear/goggle reaction
   useEffect(() => {
     if (!interactive || compactPatrol) return undefined;
     const onMove = (event) => {
@@ -206,24 +217,42 @@ export function PetPuppetStage({
     let hostW = 0;
     let hostH = 0;
     let hostBottomInCanvas = 0;
+    let pedestalDeskInCanvas = null;
+    let pedestalTopSafeInCanvas = null;
+    let hasPedestalStage = false;
     let dpr = 1;
+
     const syncSize = () => {
       const hostRect = host.getBoundingClientRect();
       const canvasRect = canvas.getBoundingClientRect();
+      const parentEl = host.parentElement;
+      const onPedestal = Boolean(!propsRef.current.compactPatrol && parentEl?.classList?.contains("pet-stage"));
+      const stageRect = onPedestal ? parentEl.getBoundingClientRect() : null;
+
       const nextHostW = Math.max(40, Math.round(hostRect.width));
       const nextHostH = Math.max(40, Math.round(hostRect.height));
       const nextW = Math.max(nextHostW, Math.round(canvasRect.width || nextHostW));
       const nextH = Math.max(nextHostH, Math.round(canvasRect.height || nextHostH));
       const nextBottom = canvasRect.height > 0
-        ? Math.max(nextHostH, hostRect.bottom - canvasRect.top)
+        ? (hostRect.bottom - canvasRect.top)
         : nextH;
+      // Align feet directly onto paintPetPedestal's pixel workstation mat (baseY = stageHeight * 0.755)
+      const nextDeskY = (stageRect && stageRect.height > 80 && canvasRect.height > 0)
+        ? (stageRect.top - canvasRect.top) + stageRect.height * 0.756
+        : null;
+      const nextTopSafeY = (stageRect && stageRect.height > 80 && canvasRect.height > 0)
+        ? (stageRect.top - canvasRect.top) + Math.max(32, stageRect.height * 0.102)
+        : null;
       const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+
       if (
         nextW !== cssW
         || nextH !== cssH
         || nextHostW !== hostW
         || nextHostH !== hostH
         || Math.abs(nextBottom - hostBottomInCanvas) > 0.5
+        || (nextDeskY !== null && (pedestalDeskInCanvas === null || Math.abs(nextDeskY - pedestalDeskInCanvas) > 0.5))
+        || (nextDeskY === null && pedestalDeskInCanvas !== null)
         || nextDpr !== dpr
       ) {
         cssW = nextW;
@@ -231,6 +260,9 @@ export function PetPuppetStage({
         hostW = nextHostW;
         hostH = nextHostH;
         hostBottomInCanvas = nextBottom;
+        pedestalDeskInCanvas = nextDeskY;
+        pedestalTopSafeInCanvas = nextTopSafeY;
+        hasPedestalStage = onPedestal;
         dpr = nextDpr;
         canvas.width = Math.round(cssW * dpr);
         canvas.height = Math.round(cssH * dpr);
@@ -240,6 +272,7 @@ export function PetPuppetStage({
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(syncSize) : null;
     ro?.observe(host);
     ro?.observe(canvas);
+    if (host.parentElement) ro?.observe(host.parentElement);
 
     const startedAt = performance.now();
     // Strictly track last ACTUAL rendered timestamp so 120Hz frame pacing NEVER corrupts dt!
@@ -263,13 +296,28 @@ export function PetPuppetStage({
       const { rig, image } = bundle;
       const { joints, parts, glowAnchors, logicalWidth, logicalHeight, groundY, centerX } = rig;
 
-      // Fit logical puppet cleanly to the host box while keeping patrol inside the workbench runway!
-      const fitScale = Math.min(hostW / logicalWidth, hostH / logicalHeight) * (p.compactPatrol ? 1.06 : 1.04);
+      // Fit logical puppet cleanly inside host/stage bounds, guaranteeing headroom under status bubble
+      // AND exact talon/paw grounding on the pixel workbench mat across 640x360 Kiosk & Desktop!
+      let fitScale = p.compactPatrol
+        ? Math.min(hostW / logicalWidth, Math.max(28, hostH - 4) / logicalHeight) * 0.99
+        : Math.min(hostW / logicalWidth, hostH / logicalHeight) * 1.04;
+
+      let floorCanvasY = hostBottomInCanvas - (p.compactPatrol ? 2 : 5);
+      if (!p.compactPatrol && pedestalDeskInCanvas !== null) {
+        floorCanvasY = Math.min(cssH - 16, pedestalDeskInCanvas);
+        if (pedestalTopSafeInCanvas !== null) {
+          const availStageH = Math.max(80, floorCanvasY - pedestalTopSafeInCanvas);
+          // Reserve ~18 logical px above y=0 so celebratory jump apex clears the top status bubble
+          const maxScaleForStage = availStageH / (groundY + 18);
+          fitScale = Math.min(fitScale, maxScaleForStage);
+        }
+      }
+
       const sideBleedLogical = Math.max(0, (cssW - hostW) * 0.5 / Math.max(0.05, fitScale));
       const isKioskTight = hostW < 240;
       const maxPatrolLogical = p.allowPatrol
         ? (p.compactPatrol
-          ? 12
+          ? 11
           : isKioskTight
             ? Math.min(30, Math.max(16, sideBleedLogical * 0.44))
             : Math.min(48, Math.max(24, sideBleedLogical * 0.62)))
@@ -289,14 +337,19 @@ export function PetPuppetStage({
         pokedAgoMs: now - pokedAtRef.current,
       });
 
+      // Gently damp vertical jump amplitude inside compact 6-grid Fleet cards so ears never clip
+      if (p.compactPatrol && target.rootY < 0) {
+        target.rootY *= 0.58;
+      }
+
       // Smooth continuous pose blending eliminates single-frame state-switch snaps
       if (!smoothPoseRef.current || p.reduceMotion) {
         smoothPoseRef.current = { ...target };
       } else {
-        const k = 1 - Math.exp(-dtSec * 10.5);
+        const k = 1 - Math.exp(-dtSec * 11.5);
         const cur = smoothPoseRef.current;
         for (const key of SMOOTH_KEYS) {
-          cur[key] = lerp(cur[key], target[key], k);
+          cur[key] = lerp(cur[key] ?? target[key] ?? 0, target[key] ?? 0, k);
         }
         cur.expression = target.expression;
         cur.glowTheme = target.glowTheme;
@@ -310,9 +363,8 @@ export function PetPuppetStage({
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
 
-      // Fit logical puppet space cleanly inside host box, anchoring feet snugly near bottom!
       const originX = cssW * 0.5 - centerX * fitScale;
-      const originY = hostBottomInCanvas - (p.compactPatrol ? 2 : 5) - groundY * fitScale;
+      const originY = floorCanvasY - groundY * fitScale;
 
       ctx.save();
       ctx.translate(originX, originY);
@@ -321,43 +373,50 @@ export function PetPuppetStage({
       const cx = centerX + pose.rootX;
       const floorY = groundY;
 
-      // 1. Soft reflected telemetry light pool cast directly onto the pixel workbench beneath the talons!
-      const deskGlowAlpha = pose.glowTheme.intensity * (p.compactPatrol ? 0.24 : 0.48) * pose.glowPulse * pose.shadowScale;
+      // 1. Soft reflected telemetry light pool cast directly onto the pixel workbench beneath the feet!
+      const deskGlowAlpha = pose.glowTheme.intensity * (p.compactPatrol ? 0.22 : 0.46) * pose.glowPulse * pose.shadowScale;
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
-      ctx.translate(cx, floorY + 3);
-      ctx.scale(1.85, 0.38);
-      drawRadialGlow(ctx, 0, 0, 74 * pose.shadowScale, pose.glowTheme.deskRgb, deskGlowAlpha);
+      ctx.translate(cx, floorY + 2);
+      ctx.scale(1.85, 0.36);
+      drawRadialGlow(ctx, 0, 0, 72 * pose.shadowScale, pose.glowTheme.deskRgb, deskGlowAlpha);
       ctx.restore();
 
-      // 2. Crisp ground contact shadow + tight talon AO ellipses anchoring feet firmly onto the desk
+      // 2. Crisp ground contact shadow + per-foot weight-transfer AO ellipses anchoring feet firmly onto the mat
       if (!p.compactPatrol) {
         ctx.save();
-        ctx.translate(cx, floorY + 2);
-        ctx.scale(1.62 * pose.shadowScale, 0.34 * pose.shadowScale);
-        const shGrad = ctx.createRadialGradient(0, 0, 10, 0, 0, 68);
+        ctx.translate(cx, floorY + 1.5);
+        ctx.scale(1.58 * pose.shadowScale, 0.32 * pose.shadowScale);
+        const shGrad = ctx.createRadialGradient(0, 0, 10, 0, 0, 66);
         shGrad.addColorStop(0, `rgba(1, 4, 10, ${Math.min(0.92, pose.shadowAlpha * 1.05).toFixed(3)})`);
         shGrad.addColorStop(0.55, `rgba(2, 6, 12, ${(pose.shadowAlpha * 0.48).toFixed(3)})`);
         shGrad.addColorStop(1, "rgba(2, 6, 12, 0)");
         ctx.fillStyle = shGrad;
         ctx.beginPath();
-        ctx.arc(0, 0, 68, 0, Math.PI * 2);
+        ctx.arc(0, 0, 66, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
-        // Tight contact occlusion directly under each grounded talon (fades smoothly while airborne)
-        const footContactAlpha = Math.max(0, Math.min(0.76, (pose.shadowAlpha - 0.32) * 1.65));
-        if (footContactAlpha > 0.05) {
-          for (const footX of [joints.foot_r.x + pose.rootX, joints.foot_l.x + pose.rootX]) {
+        // Individual foot contact AO fades smoothly as each foot lifts during walking strides!
+        const baseFootAO = Math.max(0, Math.min(0.76, (pose.shadowAlpha - 0.32) * 1.65));
+        if (baseFootAO > 0.04) {
+          const feetSpec = [
+            { x: joints.foot_r.x + pose.rootX + (pose.footRX || 0), lift: Math.max(0, -(pose.footRY || 0)) },
+            { x: joints.foot_l.x + pose.rootX + (pose.footLX || 0), lift: Math.max(0, -(pose.footLY || 0)) },
+          ];
+          for (const f of feetSpec) {
+            const liftAtten = Math.max(0.18, 1 - f.lift * 0.058);
+            const fAlpha = baseFootAO * liftAtten;
+            if (fAlpha <= 0.04) continue;
             ctx.save();
-            ctx.translate(footX, floorY + 1);
-            ctx.scale(1.3, 0.36);
-            const fGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
-            fGrad.addColorStop(0, `rgba(0, 2, 6, ${footContactAlpha.toFixed(3)})`);
+            ctx.translate(f.x, floorY + 0.5);
+            ctx.scale(1.26 * liftAtten, 0.34 * liftAtten);
+            const fGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 25);
+            fGrad.addColorStop(0, `rgba(0, 2, 6, ${fAlpha.toFixed(3)})`);
             fGrad.addColorStop(1, "rgba(0, 2, 6, 0)");
             ctx.fillStyle = fGrad;
             ctx.beginPath();
-            ctx.arc(0, 0, 26, 0, Math.PI * 2);
+            ctx.arc(0, 0, 25, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
           }
@@ -368,25 +427,25 @@ export function PetPuppetStage({
       ctx.save();
       ctx.translate(pose.rootX, pose.rootY);
 
-      // 3a. Optional wagging cotton-puff bunny tail behind hip
+      // 3a. Wagging cotton-puff bunny tail behind hip
       if (rig.species === "xunxun" && joints.tail && parts.tail) {
         drawRigPart(
           ctx, image, parts.tail,
-          joints.tail.x + pose.torsoX * 0.6, joints.tail.y + pose.torsoY * 0.6,
+          joints.tail.x + pose.torsoX * 0.65, joints.tail.y + pose.torsoY * 0.65,
           joints.tail.scale, (joints.tail.restRot || 0) + (pose.tailRot || 0),
         );
       }
 
-      // Grounded feet (lift cleanly during walk strides & jumps)
+      // Grounded feet with natural outward stance & elliptical stride reach
       drawRigPart(
         ctx, image, parts.foot_r,
-        joints.foot_r.x, joints.foot_r.y + pose.footRY,
-        joints.foot_r.scale, pose.footRRot,
+        joints.foot_r.x + (pose.footRX || 0), joints.foot_r.y + pose.footRY,
+        joints.foot_r.scale, (joints.foot_r.restRot || 0) + pose.footRRot,
       );
       drawRigPart(
         ctx, image, parts.foot_l,
-        joints.foot_l.x, joints.foot_l.y + pose.footLY,
-        joints.foot_l.scale, pose.footLRot,
+        joints.foot_l.x + (pose.footLX || 0), joints.foot_l.y + pose.footLY,
+        joints.foot_l.scale, (joints.foot_l.restRot || 0) + pose.footLRot,
       );
 
       // 3b. Upper body hierarchy pivoted at lower torso belly so breathing & leaning stay rock-solid!
@@ -399,12 +458,25 @@ export function PetPuppetStage({
       ctx.translate(-joints.torso.x, -joints.torso.y);
 
       if (rig.species === "xunxun") {
-        // Slim agile 2.5D bunny (循循 v2): slim torso -> silk ribbon -> chest-tucked/raised arms -> head-coupled ears -> head!
+        // Slim agile 2.5D bunny (循循): torso -> coral silk ribbon -> continuous shoulder-pinned arms -> head-coupled ears -> head!
         drawRigPart(
           ctx, image, parts.torso,
           joints.torso.x, joints.torso.y,
           joints.torso.scale, 0,
         );
+        if (glowAnchors?.collar) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          drawRadialGlow(
+            ctx,
+            joints.torso.x + glowAnchors.collar.dx,
+            joints.torso.y + glowAnchors.collar.dy,
+            glowAnchors.collar.r * (0.94 + 0.12 * pose.glowPulse),
+            pose.glowTheme.coreRgb,
+            pose.glowTheme.intensity * 0.18 * pose.glowPulse,
+          );
+          ctx.restore();
+        }
         if (joints.ribbon && parts.ribbon) {
           drawRigPart(
             ctx, image, parts.ribbon,
@@ -414,17 +486,15 @@ export function PetPuppetStage({
         }
         const absArmR = (joints.arm_r.restRot || 0) + pose.armRRot;
         const absArmL = (joints.arm_l.restRot || 0) + pose.armLRot;
-        const armRFlip = Math.abs(absArmR) > 0.95 ? -1 : 1;
-        const armLFlip = Math.abs(absArmL) > 0.95 ? -1 : 1;
         drawRigPart(
           ctx, image, parts.arm_r,
           joints.arm_r.x, joints.arm_r.y + pose.armRY,
-          joints.arm_r.scale, absArmR, armRFlip, 1,
+          joints.arm_r.scale, absArmR, 1, 1,
         );
         drawRigPart(
           ctx, image, parts.arm_l,
           joints.arm_l.x, joints.arm_l.y + pose.armLY,
-          joints.arm_l.scale, absArmL, armLFlip, 1,
+          joints.arm_l.scale, absArmL, 1, 1,
         );
 
         const hx = joints.head.x + pose.headX;
@@ -448,13 +518,29 @@ export function PetPuppetStage({
           );
         }
         drawRigPart(ctx, image, headPart, 0, 0, joints.head.scale, 0);
+
+        // Subtle warm painterly cheek blush glow during joyful / active states
+        if (glowAnchors?.cheek_r || glowAnchors?.cheek_l) {
+          const blushBoost = pose.expression === "head_happy" ? 1.45 : 1.0;
+          const blushAlpha = pose.glowTheme.intensity * 0.14 * pose.glowPulse * blushBoost;
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          if (glowAnchors.cheek_r) {
+            drawRadialGlow(ctx, glowAnchors.cheek_r.dx, glowAnchors.cheek_r.dy, glowAnchors.cheek_r.r, pose.glowTheme.lensRgb, blushAlpha);
+          }
+          if (glowAnchors.cheek_l) {
+            drawRadialGlow(ctx, glowAnchors.cheek_l.dx, glowAnchors.cheek_l.dy, glowAnchors.cheek_l.r, pose.glowTheme.lensRgb, blushAlpha);
+          }
+          ctx.restore();
+        }
         ctx.restore();
 
-        if (pose.sleepPhase >= 0) {
+        // Only draw canvas Zzz when NOT inside HostPetView pedestal (which draws its own pixel Zzz)
+        if (pose.sleepPhase >= 0 && !hasPedestalStage) {
           paintSleepZzz(ctx, hx, hy - 32, pose.sleepPhase);
         }
       } else {
-        // Right Wing (viewer-left, sits cleanly behind shoulder pauldron)
+        // Right Wing (viewer-left, shoulder root tucked cleanly behind brass shoulder pauldron)
         drawRigPart(
           ctx, image, parts.wing_r,
           joints.wing_r.x, joints.wing_r.y + pose.wingRY,
@@ -478,7 +564,7 @@ export function PetPuppetStage({
             joints.torso.y + glowAnchors.core.dy,
             glowAnchors.core.r * (0.95 + 0.14 * pose.glowPulse),
             pose.glowTheme.coreRgb,
-            pose.glowTheme.intensity * 0.42 * pose.glowPulse,
+            pose.glowTheme.intensity * 0.44 * pose.glowPulse,
           );
         }
         ctx.restore();
@@ -501,15 +587,15 @@ export function PetPuppetStage({
             ly + glowAnchors.ledger.dy,
             glowAnchors.ledger.r * pose.ledgerScale,
             pose.glowTheme.lensRgb,
-            pose.glowTheme.intensity * 0.22 * pose.glowPulse,
+            pose.glowTheme.intensity * 0.24 * pose.glowPulse,
           );
           ctx.restore();
         }
 
-        // Left Wing (viewer-right, softly cradling lower-right rim of the ledger)
+        // Left Wing (viewer-right, coupled smoothly to cradle the outer rim of the ledger)
         drawRigPart(
           ctx, image, parts.wing_l,
-          joints.wing_l.x, joints.wing_l.y + pose.wingLY,
+          joints.wing_l.x + (pose.wingLX || 0), joints.wing_l.y + pose.wingLY,
           joints.wing_l.scale, (joints.wing_l.restRot || 0) + pose.wingLRot,
         );
 
@@ -522,21 +608,23 @@ export function PetPuppetStage({
         ctx.rotate(pose.headRot);
         drawRigPart(ctx, image, headPart, 0, 0, joints.head.scale, 0);
 
-        // Additive goggle lens shimmer riding strictly on the head bone!
+        // Additive goggle lens shimmer + gaze-reactive optic specular glint riding strictly on head bone!
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
         const lensAlpha = pose.glowTheme.intensity * 0.34 * pose.glowPulse;
+        const glintAlpha = pose.expression === "head_blink" ? 0 : pose.glowTheme.intensity * 0.38 * pose.glowPulse;
         if (glowAnchors?.goggle_r) {
           drawRadialGlow(ctx, glowAnchors.goggle_r.dx, glowAnchors.goggle_r.dy, glowAnchors.goggle_r.r, pose.glowTheme.lensRgb, lensAlpha);
+          drawLensOpticGlint(ctx, glowAnchors.goggle_r.dx, glowAnchors.goggle_r.dy, glowAnchors.goggle_r.r, pose.gazeX, pose.gazeY, glintAlpha);
         }
         if (glowAnchors?.goggle_l) {
           drawRadialGlow(ctx, glowAnchors.goggle_l.dx, glowAnchors.goggle_l.dy, glowAnchors.goggle_l.r, pose.glowTheme.lensRgb, lensAlpha);
+          drawLensOpticGlint(ctx, glowAnchors.goggle_l.dx, glowAnchors.goggle_l.dy, glowAnchors.goggle_l.r, pose.gazeX, pose.gazeY, glintAlpha);
         }
         ctx.restore();
         ctx.restore(); // end head
 
-        // Floating gentle Zzz particles during sleep
-        if (pose.sleepPhase >= 0) {
+        if (pose.sleepPhase >= 0 && !hasPedestalStage) {
           paintSleepZzz(ctx, hx, hy, pose.sleepPhase);
         }
       }
@@ -564,7 +652,10 @@ export function PetPuppetStage({
 
   const onTap = () => {
     if (!interactive) return;
-    pokedAtRef.current = performance.now();
+    const now = performance.now();
+    // Prevent mid-leap reset snap if tapped rapidly twice in a row
+    if (now - pokedAtRef.current < 420) return;
+    pokedAtRef.current = now;
   };
 
   const stageLabel = `${machineName} ${pet?.displayName || "Ledger Owl"} ${stateLabel || resolvedState}`;

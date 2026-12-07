@@ -477,8 +477,8 @@ def main() -> None:
         "tail":         (tail,      TLW, TLH, 908, 8,   0.24, 0.56),
         "torso":        (torso,     TW, TH,   8,   204, 0.50, 0.84),
         "ribbon":       (ribbon,    RBW, RBH, 194, 204, 0.14, 0.30),
-        "arm_r":        (arm_r,     ARW, ARH, 330, 204, 0.56, 0.12),
-        "arm_l":        (arm_l,     ARW, ARH, 416, 204, 0.44, 0.12),
+        "arm_r":        (arm_r,     ARW, ARH, 330, 204, 0.55, 0.14),
+        "arm_l":        (arm_l,     ARW, ARH, 416, 204, 0.45, 0.14),
         "foot_r":       (foot_r,    FW, FH,   504, 204, 0.46, 0.14),
         "foot_l":       (foot_l,    FW, FH,   594, 204, 0.54, 0.14),
     }
@@ -495,30 +495,34 @@ def main() -> None:
     atlas_path = out_dir / "puppet-atlas.webp"
     save_rgba_webp(atlas_path, AW, AH, atlas, quality=91)
 
-    # Slim, graceful 2.4-head-tall bunny rig (360 x 496), floor at y = 474, slender ankles & generous headroom!
+    # Slim, graceful 2.4-head-tall bunny rig (360 x 496), floor at y = 471, slender ankles & generous headroom!
     rig = {
-        "version": 2,
+        "version": 3,
         "species": "xunxun",
         "atlasWidth": AW,
         "atlasHeight": AH,
         "logicalWidth": 360,
         "logicalHeight": 496,
-        "groundY": 474,
+        "groundY": 471,
         "centerX": 180,
         "parts": rig_parts,
         "joints": {
-            "tail":   {"x": 210, "y": 374, "scale": 0.78, "restRot": 0.08},
-            "foot_r": {"x": 150, "y": 412, "scale": 0.95},
-            "foot_l": {"x": 208, "y": 413, "scale": 0.93},
-            "torso":  {"x": 180, "y": 390, "scale": 0.80},
-            "arm_r":  {"x": 147, "y": 298, "scale": 0.74, "restRot": -0.06},
-            "arm_l":  {"x": 213, "y": 298, "scale": 0.74, "restRot": 0.06},
-            "ribbon": {"x": 213, "y": 284, "scale": 0.70, "restRot": 0.04},
-            "head":   {"x": 180, "y": 274, "scale": 0.87},
-            "ear_r":  {"dx": -25, "dy": -93, "scale": 0.85, "restRot": -0.05},
-            "ear_l":  {"dx": 27,  "dy": -93, "scale": 0.85, "restRot": 0.17},
+            "tail":   {"x": 216, "y": 369, "scale": 0.84, "restRot": 0.14},
+            "foot_r": {"x": 153, "y": 410, "scale": 0.96, "restRot": 0.035},
+            "foot_l": {"x": 205, "y": 411, "scale": 0.95, "restRot": -0.035},
+            "torso":  {"x": 180, "y": 393, "scale": 0.80},
+            "arm_r":  {"x": 152, "y": 302, "scale": 0.74, "restRot": -0.05},
+            "arm_l":  {"x": 208, "y": 302, "scale": 0.74, "restRot": 0.05},
+            "ribbon": {"x": 209, "y": 284, "scale": 0.72, "restRot": -0.06},
+            "head":   {"x": 180, "y": 276, "scale": 0.87},
+            "ear_r":  {"dx": -21, "dy": -89, "scale": 0.85, "restRot": -0.04},
+            "ear_l":  {"dx": 22,  "dy": -88, "scale": 0.85, "restRot": 0.23},
         },
-        "glowAnchors": {},
+        "glowAnchors": {
+            "collar":  {"bone": "torso", "dx": 4,   "dy": -96, "r": 34},
+            "cheek_r": {"bone": "head",  "dx": -34, "dy": -42, "r": 20},
+            "cheek_l": {"bone": "head",  "dx": 28,  "dy": -42, "r": 20},
+        },
     }
     rig_path = out_dir / "puppet-rig.json"
     rig_path.write_text(json.dumps(rig, indent=2) + "\n")

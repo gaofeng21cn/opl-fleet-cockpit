@@ -38,9 +38,9 @@
 
 适用场景：希望动作更自然、减少呆板/抽动、调快或放慢巡逻步伐、增强耳羽/丝带/尾巴随动，或调整遥测状态（`idle` / `running` / `turbo` / `waiting` / `failed` / `sleep`）光效节奏。
 
-1. **调整关节挂载与比例**：编辑对应物种的 [ledger-owl 骨骼清单](../public/pets/ledger-owl/puppet-rig.json) 或 [xunxun 骨骼清单](../public/pets/xunxun/puppet-rig.json) 中的 `joints`（关节 `x`、`y`、`scale`、`restRot`）与 `glowAnchors`。
-2. **调优时间解算曲线**：编辑 [pet-puppet-math.mjs](../src/pet-puppet-math.mjs) 中的 `samplePuppetPatrol`（巡逻起停与停顿时长）、`resolvePuppetExpression`（眨眼频率与双击节奏）、`sampleOwlPuppetPose` / `sampleXunxunPuppetPose`（二次随动相位差、挤压拉伸系数与跳起弧线）。
-3. **调优舞台平滑与光晕**：按需微调 [PetPuppetStage.jsx](../src/PetPuppetStage.jsx) 中的状态插值平滑与遥测光晕渐变。
+1. **调整关节挂载与比例**：编辑对应物种的 [ledger-owl 骨骼清单](../public/pets/ledger-owl/puppet-rig.json) 或 [xunxun 骨骼清单](../public/pets/xunxun/puppet-rig.json) 中的 `joints`（关节 `x`、`y`、`scale`、`restRot`）与 `glowAnchors`。上举挥手类动作须将肩轴锚入躯干毛领内侧并保持连续角度插值（禁止跨阈值翻转 `scaleX` 产生帧间镜像跳变）。
+2. **调优时间解算曲线**：编辑 [pet-puppet-math.mjs](../src/pet-puppet-math.mjs) 中的 `samplePuppetPatrol`（巡逻起停与停顿时长）、`resolvePuppetExpression`（眨眼频率与双击节奏）、`sampleOwlPuppetPose` / `sampleXunxunPuppetPose`（椭圆步态 `footRX`/`footLX`、耳先头随二次相位差、挤压拉伸系数与跳起弧线）。
+3. **调优舞台对齐与光晕**：[PetPuppetStage.jsx](../src/PetPuppetStage.jsx) 在 `HostPetView` 下自动对齐像素工作台桌面垫（`baseY = stageHeight * 0.756`）并预留顶部气泡防裁切余量，确保 `640×360` Kiosk 与桌面大屏均脚底稳踏垫面、跳跃不碰顶；遥测光晕、护目镜视线高光与逐爪接触遮蔽阴影随姿态实时联动。
 
 ### L2：重绘美术风格、精修部件或新增物种（2.5D 分层偶管线）
 
@@ -77,12 +77,13 @@
      --atlas public/pets/ledger-owl/puppet-atlas.webp \
      --out /tmp/ledger-owl-baked.webp
    ```
+   脚本严格按 OpenAI 官方 v2 每行有效帧数 `(6, 8, 8, 4, 5, 8, 6, 6, 6, 8, 8)` 渲染，每行超出有效帧数的尾部单元格保持全透明。
 2. **登记内容哈希白名单**：
-   - 计算输出 WebP 的 SHA-256（`shasum -a 256 /tmp/ledger-owl-baked.webp`），更新 [pet-display.mjs](../src/pet-display.mjs) 中的 `BAKED_OWL_PUPPET_V2_HASH`（或 `BAKED_XUNXUN_PUPPET_V2_HASH`），确保 Agent 上报新版图集后 Cockpit 仍准确识别并启用 2D 分层偶动画舞台。
+   - 计算输出 WebP 的 SHA-256（`shasum -a 256 /tmp/ledger-owl-baked.webp`），更新 [pet-display.mjs](../src/pet-display.mjs) 中的烘焙哈希白名单（如 `BAKED_OWL_PUPPET_V2_HASH` / `BAKED_XUNXUN_PUPPET_V2_HASH`）并递增对应的 `OWL_PUPPET_ASSET_REV` / `XUNXUN_PUPPET_ASSET_REV`，确保 Agent 上报新版图集后 Cockpit 准确启用 2D 分层偶动画舞台且跳过旧缓存。
    - 在 [pet-puppet.test.mjs](../server/pet-puppet.test.mjs) 与 [pet-display.test.mjs](../server/pet-display.test.mjs) 中补齐对应断言。
 3. **分发至目标主机并严格遵守防重复纪律**：
    - 仅更新目标主机对应的 `~/.codex/pets/<id>/spritesheet.webp`（例如猫头鹰主机更新 `ledger-owl`，循循主机更新 `xunxun`）。
-   - **禁止把旧版备份目录（如 `.backups/`）留在 `~/.codex/pets/` 内部**，也不要在不同电脑上反复触发云端 `create_pet`；如需更新 OpenAI 云端自定义宠物，须通过已有稳定 `pet_id` 执行 `update_pet` 原地覆盖图集。
+   - **禁止把旧版备份目录（如 `.backups/`）留在 `~/.codex/pets/` 内部**，也不要在不同电脑上反复触发云端 `create_pet`；如需更新 OpenAI 云端自定义宠物，须通过 `codex_apps__pets` 的 `validate_pet_spritesheet -> prepare_pet_upload -> update_pet` 原地更新固定 `pet_id`。
 
 ---
 

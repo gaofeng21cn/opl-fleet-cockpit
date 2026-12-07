@@ -4,14 +4,20 @@ import { readFile, stat } from "node:fs/promises";
 import {
   BAKED_OWL_PUPPET_V2_CLOUD_HASH,
   BAKED_OWL_PUPPET_V2_HASH,
+  BAKED_OWL_PUPPET_V2_LEGACY_HASH,
+  BAKED_OWL_PUPPET_V3_CLOUD_RAW_HASH,
   BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH,
   BAKED_XUNXUN_PUPPET_V2_HASH,
+  BAKED_XUNXUN_PUPPET_V2_LEGACY_HASH,
+  BAKED_XUNXUN_PUPPET_V3_CLOUD_RAW_HASH,
   DEFAULT_OWL_PUPPET_ATLAS_URL,
   DEFAULT_OWL_PUPPET_RIG_URL,
   DEFAULT_V2_PET_HASH,
   DEFAULT_XUNXUN_PUPPET_ATLAS_URL,
   DEFAULT_XUNXUN_PUPPET_RIG_URL,
+  GAOFENG_CLOUD_OWL_PET_ID,
   OWL_PUPPET_ASSET_REV,
+  SHUTING_CLOUD_XUNXUN_PET_ID,
   XUNXUN_PET_HASH,
   XUNXUN_PUPPET_ASSET_REV,
   resolveDisplayPet,
@@ -132,25 +138,22 @@ test("resolvePetPuppetPresentation enables 2D puppet only for bundled Ledger Owl
   });
   assert.equal(bundledV2Owl.enabled, true);
 
-  const syncedBakedOwl = resolvePetPuppetPresentation({
-    id: "ledger-owl",
-    displayName: "Ledger Owl",
-    spriteVersionNumber: 2,
-    assetHash: BAKED_OWL_PUPPET_V2_HASH,
-    assetUrl: `/api/v1/pets/${BAKED_OWL_PUPPET_V2_HASH}.webp`,
-  });
-  assert.equal(syncedBakedOwl.enabled, true);
-  assert.equal(syncedBakedOwl.species, "ledger-owl");
-
-  const syncedCloudBakedOwl = resolvePetPuppetPresentation({
-    id: "ledger-owl",
-    displayName: "Ledger Owl",
-    spriteVersionNumber: 2,
-    assetHash: BAKED_OWL_PUPPET_V2_CLOUD_HASH,
-    assetUrl: `/api/v1/pets/${BAKED_OWL_PUPPET_V2_CLOUD_HASH}.webp`,
-  });
-  assert.equal(syncedCloudBakedOwl.enabled, true);
-  assert.equal(syncedCloudBakedOwl.species, "ledger-owl");
+  for (const owlHash of [
+    BAKED_OWL_PUPPET_V2_LEGACY_HASH,
+    BAKED_OWL_PUPPET_V2_CLOUD_HASH,
+    BAKED_OWL_PUPPET_V2_HASH,
+    BAKED_OWL_PUPPET_V3_CLOUD_RAW_HASH,
+  ]) {
+    const syncedOwl = resolvePetPuppetPresentation({
+      id: GAOFENG_CLOUD_OWL_PET_ID,
+      displayName: "Ledger Owl",
+      spriteVersionNumber: 2,
+      assetHash: owlHash,
+      assetUrl: `/api/v1/pets/${owlHash}.webp`,
+    });
+    assert.equal(syncedOwl.enabled, true);
+    assert.equal(syncedOwl.species, "ledger-owl");
+  }
 });
 
 test("samplePuppetPatrol plants feet cleanly at station holds and moves smoothly between stations", () => {
@@ -305,25 +308,22 @@ test("bundled Xunxun (循循) 2D cutout puppet atlas, rig, routing, and hopper p
   const androidPuppet = resolvePetPuppetPresentation(liveXunxun, { baseUrl: "./" });
   assert.equal(androidPuppet.rigUrl, `.${DEFAULT_XUNXUN_PUPPET_RIG_URL}`);
 
-  const syncedBakedXunxun = resolvePetPuppetPresentation({
-    id: "xunxun",
-    displayName: "循循",
-    spriteVersionNumber: 2,
-    assetHash: BAKED_XUNXUN_PUPPET_V2_HASH,
-    assetUrl: `/api/v1/pets/${BAKED_XUNXUN_PUPPET_V2_HASH}.webp`,
-  });
-  assert.equal(syncedBakedXunxun.enabled, true);
-  assert.equal(syncedBakedXunxun.species, "xunxun");
-
-  const syncedCloudXunxun = resolvePetPuppetPresentation({
-    id: "xunxun",
-    displayName: "循循",
-    spriteVersionNumber: 2,
-    assetHash: BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH,
-    assetUrl: `/api/v1/pets/${BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH}.webp`,
-  });
-  assert.equal(syncedCloudXunxun.enabled, true);
-  assert.equal(syncedCloudXunxun.species, "xunxun");
+  for (const xunxunHash of [
+    BAKED_XUNXUN_PUPPET_V2_LEGACY_HASH,
+    BAKED_XUNXUN_PUPPET_V2_CLOUD_HASH,
+    BAKED_XUNXUN_PUPPET_V2_HASH,
+    BAKED_XUNXUN_PUPPET_V3_CLOUD_RAW_HASH,
+  ]) {
+    const syncedXunxun = resolvePetPuppetPresentation({
+      id: SHUTING_CLOUD_XUNXUN_PET_ID,
+      displayName: "循循",
+      spriteVersionNumber: 2,
+      assetHash: xunxunHash,
+      assetUrl: `/api/v1/pets/${xunxunHash}.webp`,
+    });
+    assert.equal(syncedXunxun.enabled, true);
+    assert.equal(syncedXunxun.species, "xunxun");
+  }
 
   for (const state of ["idle", "standby", "running", "turbo", "waiting", "review", "failed", "sleep", "jumping"]) {
     const pose = samplePuppetPose("xunxun", 1_900, {
@@ -342,6 +342,35 @@ test("bundled Xunxun (循循) 2D cutout puppet atlas, rig, routing, and hopper p
   const reduced = sampleXunxunPuppetPose(2_000, { state: "running", reduceMotion: true });
   assert.equal(reduced.rootX, 0);
   assert.equal(reduced.rootY, 0);
+  assert.equal(reduced.expression, "head_focus");
+
+  const reducedWait = sampleXunxunPuppetPose(2_000, { state: "waiting", reduceMotion: true });
+  assert.equal(reducedWait.expression, "head_happy");
+  assert.ok(reducedWait.armRRot > 1.2);
+  assert.equal(reducedWait.footRX, 0);
+  assert.equal(reducedWait.footRY, 0);
+
+  // Verify elliptical stride swing activates only while moving and Xunxun arm wave is smooth & bounded
+  assert.ok(rig.glowAnchors?.collar && rig.glowAnchors?.cheek_r && rig.glowAnchors?.cheek_l);
+  let maxWaveRot = 0;
+  for (let ms = 0; ms <= 2_500; ms += 50) {
+    const wp = sampleXunxunPuppetPose(ms, { state: "waiting", effectiveAct: "waiting" });
+    assert.ok(wp.armRRot >= -0.15 && wp.armRRot <= 1.95, `unexpected Xunxun armRRot ${wp.armRRot}`);
+    if (wp.armRRot > maxWaveRot) maxWaveRot = wp.armRRot;
+  }
+  assert.ok(maxWaveRot > 1.5, "Xunxun waiting wave reaches a clear friendly greeting height");
+
+  // Verify Owl left wing couples to ledger in review and gaze responds to pointer
+  const owlReview = sampleOwlPuppetPose(950, { state: "review", effectiveAct: "review" });
+  assert.equal(owlReview.wingLX, owlReview.ledgerX * 0.68);
+  assert.ok(owlReview.ledgerY < -14 && owlReview.ledgerScale > 1.05);
+  const owlGaze = sampleOwlPuppetPose(1_200, {
+    state: "idle",
+    pointerActive: true,
+    pointerX: 0.9,
+    pointerY: -0.5,
+  });
+  assert.ok(owlGaze.gazeX > 0.3 && owlGaze.gazeY < -0.1);
 });
 
 test("staticAssetCacheControl marks only hashed Vite assets immutable and disables immutable caching for mutable pet files", () => {

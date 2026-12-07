@@ -3,7 +3,8 @@
 Bake any OPL Fleet Cockpit 2D Layered Cutout Puppet (`puppet-rig.json` +
 `puppet-atlas.webp`) into a strictly volume-locked, floor-grounded 1536x2288
 (8 columns x 11 rows, 192x208 per cell) RGBA WebP spritesheet compatible with
-Codex Desktop (`~/.codex/pets/<id>/spritesheet.webp`) and native iOS SpriteKit.
+Codex Desktop (`~/.codex/pets/<id>/spritesheet.webp`), OpenAI Cloud Pets, and
+native iOS SpriteKit.
 
 Runs under Blender 5.3+ headless Python (zero external dependencies):
   blender -b --factory-startup -P scripts/bake-puppet-spritesheet.py -- \
@@ -228,12 +229,14 @@ def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
     u = col / float(row_frames)
     tau = math.pi * 2.0
     wave = math.sin(u * tau)
+    cos_wave = math.cos(u * tau)
     arc = math.sin((col / float(max(1, row_frames - 1))) * math.pi)
     breath = math.sin(u * tau)
 
     pose = {
         "expression": "head_neutral",
         "rootY": 0.0,
+        "torsoX": 0.0,
         "torsoY": -breath * 1.4,
         "torsoRot": 0.0,
         "torsoScaleX": 1.0 - breath * 0.012,
@@ -241,132 +244,183 @@ def sample_pose_for_cell(species: str, row: int, col: int) -> dict:
         "headX": 0.0,
         "headY": -breath * 1.1,
         "headRot": 0.0,
+        "footRX": 0.0,
         "footRY": 0.0,
         "footRRot": 0.0,
+        "footLX": 0.0,
         "footLY": 0.0,
         "footLRot": 0.0,
         "wingRRot": 0.0,
+        "wingRY": 0.0,
         "wingLRot": 0.0,
+        "ledgerX": 0.0,
         "ledgerY": -breath * 1.1,
         "ledgerRot": 0.0,
         "ledgerScale": 1.0,
-        "earRRot": -0.02 * breath,
-        "earLRot": 0.02 * breath,
-        "armRRot": 0.03 * breath,
-        "armLRot": -0.03 * breath,
-        "tailRot": 0.08 * wave,
-        "ribbonRot": 0.09 * wave,
+        "earRRot": -0.025 * breath,
+        "earLRot": 0.028 * breath,
+        "armRRot": 0.035 * breath,
+        "armRY": 0.0,
+        "armLRot": -0.035 * breath,
+        "armLY": 0.0,
+        "tailRot": 0.09 * wave,
+        "ribbonRot": 0.10 * wave,
     }
 
     if row == 0:
         # Idle + crisp blink on cols 2..3
         if col in (2, 3):
             pose["expression"] = "head_blink"
-        pose["headRot"] = math.sin(u * tau) * 0.025
+        pose["headRot"] = math.sin(u * tau) * 0.032
     elif row == 1:
-        # Clean locomotion stride / bunny hop
+        # Clean elliptical locomotion stride / springy bunny hop
         bounce = 0.5 - 0.5 * math.cos(u * tau * 2.0)
         if species == "xunxun":
             hop = 0.5 - 0.5 * math.cos(u * tau)
             pose["rootY"] = -14.0 * hop
-            pose["footRY"] = 5.0 * hop
-            pose["footLY"] = 5.0 * hop
-            pose["earRRot"] = -0.15 * hop
-            pose["earLRot"] = 0.15 * hop
-            pose["armRRot"] = 0.34 * hop
-            pose["armLRot"] = -0.34 * hop
-            pose["ribbonRot"] = -0.24 * hop
+            pose["footRX"] = 4.2 * wave
+            pose["footLX"] = 3.4 * wave
+            pose["footRY"] = 5.5 * hop
+            pose["footLY"] = 5.5 * hop
+            pose["footRRot"] = 0.14 * hop
+            pose["footLRot"] = -0.14 * hop
+            pose["earRRot"] = -0.18 * hop
+            pose["earLRot"] = 0.16 * hop
+            pose["armRRot"] = 0.36 * hop
+            pose["armLRot"] = -0.36 * hop
+            pose["ribbonRot"] = -0.26 * hop
+            pose["tailRot"] = 0.24 * hop
         else:
-            pose["rootY"] = -6.0 * bounce
-            pose["footRY"] = -max(0.0, wave) * 10.0
-            pose["footLY"] = -max(0.0, -wave) * 10.0
-            pose["wingRRot"] = 0.25 + 0.24 * wave
-            pose["wingLRot"] = -0.08 - 0.08 * wave
-        pose["torsoRot"] = 0.03 * wave
+            pose["rootY"] = -6.2 * bounce
+            pose["footRX"] = 5.5 * cos_wave
+            pose["footLX"] = -5.5 * cos_wave
+            pose["footRY"] = -max(0.0, wave) * 11.0
+            pose["footLY"] = -max(0.0, -wave) * 11.0
+            pose["footRRot"] = max(0.0, wave) * 0.16
+            pose["footLRot"] = -max(0.0, -wave) * 0.16
+            pose["wingRRot"] = 0.32 + 0.26 * wave
+            pose["wingLRot"] = -0.09 - 0.08 * wave
+        pose["torsoRot"] = 0.038 * wave
     elif row == 2:
-        # Turn / look around
+        # Turn / attentive look around
         pose["expression"] = "head_focus" if col in (2, 3) else "head_neutral"
-        pose["headRot"] = 0.09 * wave
-        pose["headX"] = 4.0 * wave
+        pose["headRot"] = 0.105 * wave
+        pose["headX"] = 4.5 * wave
+        pose["earLRot"] = -0.10 * max(0.0, wave)
     elif row == 3:
-        # Friendly waving greeting
+        # Friendly waving greeting (continuous shoulder-pinned wave, zero mirror flip!)
         wave_env = math.sin(((col + 0.5) / float(row_frames)) * math.pi)
         wiggle = math.sin((col / float(row_frames)) * tau * 1.5)
         pose["expression"] = "head_happy" if wave_env > 0.35 else "head_neutral"
-        pose["headRot"] = -0.08 * wave_env
-        pose["wingRRot"] = 1.05 * wave_env + 0.16 * wiggle * wave_env
-        pose["armRRot"] = 2.02 * wave_env + 0.16 * wiggle * wave_env
-        pose["armLRot"] = -0.35 * wave_env
-        pose["ribbonRot"] = 0.12 * wave_env
+        pose["headRot"] = -0.11 * wave_env
+        pose["wingRRot"] = 1.06 * wave_env + 0.16 * wiggle * wave_env
+        pose["wingRY"] = -3.0 * wave_env
+        pose["armRRot"] = 1.66 * wave_env + 0.16 * wiggle * wave_env
+        pose["armLRot"] = -0.28 * wave_env
+        pose["ribbonRot"] = -0.12 * wave_env
+        pose["tailRot"] = 0.22 * wave_env
     elif row == 4:
-        # Celebratory jump arc with happy smile
+        # Celebratory jump arc with happy smile & snug neck ruff
         pose["expression"] = "head_happy"
         if col == 0 or col == row_frames - 1:
-            pose["rootY"] = 4.0
-            pose["torsoScaleX"] = 1.05
-            pose["torsoScaleY"] = 0.94
+            pose["rootY"] = 4.2
+            pose["torsoScaleX"] = 1.055
+            pose["torsoScaleY"] = 0.942
+            pose["headY"] = 1.4
         else:
             ju = (col - 0.5) / float(max(1, row_frames - 2))
             leap = math.sin(max(0.0, min(1.0, ju)) * math.pi)
-            pose["rootY"] = -34.0 * leap
+            pose["rootY"] = (-35.0 if species == "xunxun" else -32.0) * leap
+            pose["headY"] = 2.2 * leap
             pose["footRY"] = 6.0
             pose["footLY"] = 6.0
-            pose["wingRRot"] = 1.05 * leap
-            pose["wingLRot"] = -0.45 * leap
-            pose["armRRot"] = 2.05 * leap
-            pose["armLRot"] = -2.05 * leap
+            pose["footRRot"] = 0.14
+            pose["footLRot"] = -0.14
+            pose["wingRRot"] = 1.04 * leap
+            pose["wingLRot"] = -0.36 * leap
+            pose["armRRot"] = 1.72 * leap
+            pose["armLRot"] = -1.72 * leap
             pose["earRRot"] = -0.18 * leap
             pose["earLRot"] = 0.18 * leap
-            pose["ribbonRot"] = 0.16 * leap
+            pose["ribbonRot"] = -0.20 * leap
     elif row == 5:
-        # Weary / error slump
+        # Weary / error slump (distinct left-downward droop)
         pose["expression"] = "head_blink" if col in (2, 3, 4, 5) else "head_neutral"
-        pose["torsoY"] = 6.0 + (1.0 - breath) * 1.2
-        pose["torsoScaleX"] = 1.03
-        pose["torsoScaleY"] = 0.96
-        pose["headY"] = 5.0
-        pose["headRot"] = -0.06 + 0.08 * wave
-        pose["earRRot"] = -0.22
-        pose["earLRot"] = 0.22
-        pose["wingRRot"] = -0.06
+        pose["torsoX"] = -2.2
+        pose["torsoY"] = 6.2 + (1.0 - breath) * 1.2
+        pose["torsoRot"] = -0.044
+        pose["torsoScaleX"] = 1.022
+        pose["torsoScaleY"] = 0.962
+        pose["headX"] = -3.0 + 1.8 * wave
+        pose["headY"] = 5.2
+        pose["headRot"] = -0.085 + 0.08 * wave
+        pose["earRRot"] = -0.26
+        pose["earLRot"] = 0.24
+        pose["wingRRot"] = -0.10
+        pose["wingLRot"] = 0.12
+        pose["ledgerX"] = 3.5
+        pose["ledgerY"] = 8.5
+        pose["ledgerRot"] = 0.18
     elif row == 6:
         # Attentive waiting wave & gentle bounce
         hop = max(0.0, math.sin(u * tau))
         pose["expression"] = "head_happy" if col in (2, 3, 4) else "head_neutral"
-        pose["rootY"] = -10.0 * hop
-        pose["wingRRot"] = 0.96 * arc
-        pose["armRRot"] = 1.98 * arc
-        pose["headRot"] = -0.10 * arc
+        pose["rootY"] = -12.0 * hop
+        pose["wingRRot"] = 1.02 * arc
+        pose["armRRot"] = 1.64 * arc
+        pose["armLRot"] = -0.26 * arc
+        pose["headRot"] = -0.12 * arc
     elif row == 7:
         # Active running / working at desk
         pose["expression"] = "head_focus"
         pulse = math.sin(u * tau * 2.0)
-        pose["torsoRot"] = 0.025 * wave
-        pose["wingRRot"] = 0.20 + 0.08 * pulse
-        pose["ledgerY"] = -5.0 + 1.8 * wave
-        pose["armRRot"] = 0.20 + 0.10 * pulse
-        pose["armLRot"] = -0.20 + 0.10 * pulse
+        pose["torsoRot"] = 0.026 * wave
+        pose["headRot"] = 0.065 + 0.02 * pulse
+        pose["wingRRot"] = 0.22 + 0.08 * pulse
+        pose["ledgerX"] = -5.5
+        pose["ledgerY"] = -8.5 + 1.8 * wave
+        pose["ledgerRot"] = -0.10
+        pose["armRRot"] = 0.22 + 0.11 * math.sin(u * tau * 2.0)
+        pose["armLRot"] = -0.22 + 0.11 * math.cos(u * tau * 2.0)
     elif row == 8:
-        # Calm nod / sleeping breath
+        # Cozy sleeping breath (settled warmly down-right)
         pose["expression"] = "head_blink"
-        pose["torsoY"] = 6.0 + (1.0 - breath) * 1.5
-        pose["headY"] = 4.0 + (1.0 - breath) * 1.2
-        pose["headRot"] = 0.05 + 0.02 * breath
-        pose["earRRot"] = -0.20
+        pose["torsoY"] = 8.5 + (1.0 - breath) * 1.5
+        pose["torsoRot"] = 0.022
+        pose["headX"] = 1.8
+        pose["headY"] = 5.8 + (1.0 - breath) * 1.2
+        pose["headRot"] = 0.075 + 0.018 * breath
+        pose["earRRot"] = -0.22
         pose["earLRot"] = 0.20
+        pose["wingRRot"] = -0.06
+        pose["wingLRot"] = 0.06
+        pose["ledgerY"] = 5.0
+        pose["ledgerRot"] = 0.07
     elif row == 9:
-        # Curious glance
+        # Curious avian / bunny glance
         pose["expression"] = "head_blink" if col == 4 else "head_neutral"
-        pose["headRot"] = 0.09 * math.sin(u * tau)
-        pose["earLRot"] = 0.08 * wave
+        pose["headRot"] = -0.115 * math.sin(u * tau)
+        pose["headX"] = -2.8 * math.sin(u * tau)
+        pose["earRRot"] = -0.12 * max(0.0, math.sin(u * tau))
+        pose["earLRot"] = -0.10 * max(0.0, math.sin(u * tau))
     elif row == 10:
-        # Deep focus ledger / inspection work
+        # Deep focus ledger / inspection review with clear thoughtful nod
         pose["expression"] = "head_focus"
-        pose["headRot"] = 0.07 + 0.03 * wave
-        pose["ledgerY"] = -10.0 + 2.0 * wave
-        pose["ledgerRot"] = -0.12
-        pose["armRRot"] = 0.22 + 0.08 * wave
-        pose["armLRot"] = -0.18 - 0.06 * wave
+        nod = math.sin(u * tau * 2.0)
+        pose["torsoRot"] = 0.035
+        pose["headRot"] = 0.11 + 0.045 * nod
+        pose["headX"] = 4.0 + 1.8 * wave
+        pose["headY"] = 2.0 + 2.8 * nod
+        pose["ledgerX"] = -12.0
+        pose["ledgerY"] = -16.5 + 2.0 * wave
+        pose["ledgerRot"] = -0.20
+        pose["ledgerScale"] = 1.07
+        pose["wingRRot"] = 0.26 + 0.06 * nod
+        pose["wingLRot"] = -0.15 + 0.03 * wave
+        pose["earRRot"] = -0.08 - 0.05 * nod
+        pose["earLRot"] = -0.11 + 0.05 * nod
+        pose["armRRot"] = 0.26 + 0.08 * nod
+        pose["armLRot"] = -0.22 - 0.06 * nod
 
     return pose
 
@@ -401,20 +455,23 @@ def render_cell(
         jt = joints["tail"]
         draw_part_into_cell(
             cell, aw, ah, atlas, parts["tail"], root_mat,
-            jt["x"], jt["y"] + pose["torsoY"] * 0.6, jt["scale"], jt.get("restRot", 0.0) + pose["tailRot"],
+            jt["x"] + pose["torsoX"] * 0.65, jt["y"] + pose["torsoY"] * 0.65, jt["scale"], jt.get("restRot", 0.0) + pose["tailRot"],
         )
 
-    # Grounded feet
-    for fkey, dy_k, rot_k in (("foot_r", "footRY", "footRRot"), ("foot_l", "footLY", "footLRot")):
+    # Grounded feet with restRot & stride swing
+    for fkey, dx_k, dy_k, rot_k in (
+        ("foot_r", "footRX", "footRY", "footRRot"),
+        ("foot_l", "footLX", "footLY", "footLRot"),
+    ):
         jf = joints[fkey]
         draw_part_into_cell(
             cell, aw, ah, atlas, parts[fkey], root_mat,
-            jf["x"], jf["y"] + pose[dy_k], jf["scale"], pose[rot_k],
+            jf["x"] + pose[dx_k], jf["y"] + pose[dy_k], jf["scale"], jf.get("restRot", 0.0) + pose[rot_k],
         )
 
     # Torso hierarchy
     jt = joints["torso"]
-    torso_mat = mat_mul(root_mat, mat_translate(jt["x"], jt["y"] + pose["torsoY"]))
+    torso_mat = mat_mul(root_mat, mat_translate(jt["x"] + pose["torsoX"], jt["y"] + pose["torsoY"]))
     torso_mat = mat_mul(torso_mat, mat_rotate(pose["torsoRot"]))
     torso_mat = mat_mul(torso_mat, mat_scale(pose["torsoScaleX"], pose["torsoScaleY"]))
     torso_mat = mat_mul(torso_mat, mat_translate(-jt["x"], -jt["y"]))
@@ -427,14 +484,12 @@ def render_cell(
                 cell, aw, ah, atlas, parts["ribbon"], torso_mat,
                 jr["x"], jr["y"], jr["scale"], jr.get("restRot", 0.0) + pose["ribbonRot"],
             )
-        for akey, rot_k in (("arm_r", "armRRot"), ("arm_l", "armLRot")):
+        for akey, dy_k, rot_k in (("arm_r", "armRY", "armRRot"), ("arm_l", "armLY", "armLRot")):
             ja = joints[akey]
             abs_rot = ja.get("restRot", 0.0) + pose[rot_k]
-            arm_sx = -1.0 if abs(abs_rot) > 0.95 else 1.0
-            arm_dy = -10.0 if arm_sx < 0 else 0.0
             draw_part_into_cell(
                 cell, aw, ah, atlas, parts[akey], torso_mat,
-                ja["x"], ja["y"] + arm_dy, ja["scale"], abs_rot, arm_sx,
+                ja["x"], ja["y"] + pose[dy_k], ja["scale"], abs_rot, 1.0,
             )
 
         jh = joints["head"]
@@ -452,18 +507,18 @@ def render_cell(
         jwr = joints["wing_r"]
         draw_part_into_cell(
             cell, aw, ah, atlas, parts["wing_r"], torso_mat,
-            jwr["x"], jwr["y"], jwr["scale"], jwr.get("restRot", 0.0) + pose["wingRRot"],
+            jwr["x"], jwr["y"] + pose["wingRY"], jwr["scale"], jwr.get("restRot", 0.0) + pose["wingRRot"],
         )
         draw_part_into_cell(cell, aw, ah, atlas, parts["torso"], torso_mat, jt["x"], jt["y"], jt["scale"], 0.0)
         jl = joints["ledger"]
         draw_part_into_cell(
             cell, aw, ah, atlas, parts["ledger"], torso_mat,
-            jl["x"], jl["y"] + pose["ledgerY"], jl["scale"] * pose["ledgerScale"], jl.get("restRot", 0.0) + pose["ledgerRot"],
+            jl["x"] + pose["ledgerX"], jl["y"] + pose["ledgerY"], jl["scale"] * pose["ledgerScale"], jl.get("restRot", 0.0) + pose["ledgerRot"],
         )
         jwl = joints["wing_l"]
         draw_part_into_cell(
             cell, aw, ah, atlas, parts["wing_l"], torso_mat,
-            jwl["x"], jwl["y"], jwl["scale"], jwl.get("restRot", 0.0) + pose["wingLRot"],
+            jwl["x"] + pose["ledgerX"] * 0.68, jwl["y"] + pose["ledgerY"] * 0.72, jwl["scale"], jwl.get("restRot", 0.0) + pose["wingLRot"],
         )
         jh = joints["head"]
         head_mat = mat_mul(torso_mat, mat_translate(jh["x"] + pose["headX"], jh["y"] + pose["headY"]))
