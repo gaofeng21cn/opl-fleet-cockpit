@@ -98,9 +98,30 @@ test("MatrixLiveStore handles pane_upsert, CR progress overwrite, snapshot recon
   snap = store.snapshot(t0 + 2500);
   assert.equal(snap.panes.length, 1);
   assert.equal(snap.panes[0].status, "completed");
+  assert.equal(snap.panes[0].lingerRemainingMs, 500);
 
   snap = store.snapshot(t0 + 3200);
   assert.equal(snap.panes.length, 0);
+
+  // Retain 20 concurrent panes without premature eviction
+  store.ingestPayload("bulk-host", "Bulk Host", {
+    events: Array.from({ length: 20 }, (_, i) => ({
+      type: "pane_upsert",
+      pane: {
+        paneId: `bulk-${i}`,
+        commandSummary: `task ${i}`,
+        status: "running",
+        lifecycle: "running",
+        startedAt: `2026-12-07T00:01:${String(i).padStart(2, "0")}Z`,
+      },
+    })),
+  }, t0 + 3500);
+  const bulkSnap = store.snapshot(t0 + 3550);
+  assert.equal(bulkSnap.panes.length, 20);
+  assert.equal(bulkSnap.panes[0].lingerRemainingMs, null);
+  store.ingestPayload("bulk-host", "Bulk Host", {
+    events: [{ type: "snapshot", panes: [] }],
+  }, t0 + 3600);
 
   // Snapshot reconciliation clears orphaned panes from the same machine only
   store.ingestPayload("mac-a", "Mac A", {

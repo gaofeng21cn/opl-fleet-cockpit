@@ -156,17 +156,24 @@ function matchesHostScope(pane, selected) {
   );
 }
 
+function resolvePaneCap(maxPanes) {
+  if (maxPanes === null || maxPanes === undefined || maxPanes === Infinity) return Infinity;
+  const n = Number(maxPanes);
+  if (!Number.isFinite(n) || n <= 0) return Infinity;
+  return Math.max(1, Math.round(n));
+}
+
 /**
  * Projects live secret-redacted CLI panes relayed by the Cockpit Gateway into
- * Matrix stream descriptors. Running panes sort first; compact viewports cap pane count.
+ * Matrix stream descriptors. Running panes sort first; uncapped by default.
  */
 export function deriveLiveCliStreams({
   livePanes = [],
   displayScope = "fleet",
   selected = null,
-  maxPanes = 8,
+  maxPanes = null,
 } = {}) {
-  const cap = Math.max(1, Math.min(12, Math.round(Number(maxPanes) || 8)));
+  const cap = resolvePaneCap(maxPanes);
   const list = Array.isArray(livePanes) ? livePanes : [];
   const filtered = displayScope === "host" && selected
     ? list.filter((pane) => matchesHostScope(pane, selected))
@@ -178,6 +185,10 @@ export function deriveLiveCliStreams({
       const status = String(pane.status || "running");
       const lifecycle = String(pane.lifecycle || (status === "running" ? "running" : "lingering"));
       const paneKey = pane.key || `${pane.machineId || "node"}::${pane.paneId}`;
+      const lingerRemainingMs = pane.lingerRemainingMs !== undefined && pane.lingerRemainingMs !== null
+        && Number.isFinite(Number(pane.lingerRemainingMs))
+        ? Math.max(0, Number(pane.lingerRemainingMs))
+        : null;
       const lines = Array.isArray(pane.lines)
         ? pane.lines.map((ln) => (
             ln && typeof ln === "object" && typeof ln.text === "string"
@@ -205,6 +216,7 @@ export function deriveLiveCliStreams({
         durationMs: pane.durationMs ?? null,
         peakRssMb: pane.peakRssMb ?? null,
         woken: Boolean(pane.woken),
+        lingerRemainingMs,
         lineCount: Number(pane.lineCount) || lines.length,
         lines,
         harnessKey: "cli",
@@ -223,12 +235,13 @@ export function deriveLiveCliStreams({
     return String(a.startedAt || "").localeCompare(String(b.startedAt || "")) || a.id.localeCompare(b.id);
   });
 
-  return mapped.slice(0, cap);
+  return Number.isFinite(cap) ? mapped.slice(0, cap) : mapped;
 }
 
 /**
- * Derives concurrent BSP terminal streams. When real secret-redacted CLI panes are active
- * and liveCliEnabled=true, real CLI streams take priority (1-2 panes on compact screens).
+ * Derives concurrent BSP terminal streams without artificial pane caps.
+ * When real secret-redacted CLI panes are active and liveCliEnabled=true,
+ * every active CLI stream tiles dynamically and shrinks automatically as jobs finish.
  * Otherwise falls back seamlessly to Cockpit's allowlisted telemetry stream wall.
  */
 export function deriveMatrixStreams({
@@ -242,16 +255,16 @@ export function deriveMatrixStreams({
   displayScope = "fleet",
   selected = null,
   forceWall = false,
-  maxPanes = 8,
+  maxPanes = null,
 } = {}) {
-  const cap = Math.max(1, Math.min(12, Math.round(Number(maxPanes) || 8)));
+  void compactViewport;
+  const cap = resolvePaneCap(maxPanes);
   if (liveCliEnabled && Array.isArray(livePanes) && livePanes.length > 0) {
-    const cliCap = compactViewport ? Math.min(2, cap) : cap;
     const cliStreams = deriveLiveCliStreams({
       livePanes,
       displayScope,
       selected,
-      maxPanes: cliCap,
+      maxPanes: cap,
     });
     if (cliStreams.length > 0) {
       return cliStreams;
@@ -335,7 +348,7 @@ export function deriveMatrixStreams({
   });
 
   if (primary.length > 0) {
-    const out = primary.slice(0, cap);
+    const out = Number.isFinite(cap) ? primary.slice(0, cap) : primary.slice();
 
     // If workload fits inside 1-2 harness streams, split out a live SYS probe pane for multi-window cadence
     if (out.length < 3 && out.length < cap) {
@@ -369,14 +382,14 @@ export function deriveMatrixStreams({
       out.push(buildBusStream({ fleet, network, daily, scopedMachines }));
     }
 
-    return out.slice(0, cap);
+    return Number.isFinite(cap) ? out.slice(0, cap) : out;
   }
 
   if (!forceWall) return [];
 
   // Manual WALL mode during standby: tile live/scoped host monitors + Fleet Bus
   const standbySources = scopedMachines.length ? scopedMachines : machineList;
-  const standbyCap = Math.max(1, Math.min(4, cap - 1));
+  const standbyCap = Number.isFinite(cap) ? Math.max(1, Math.min(4, cap - 1)) : standbySources.length;
   const standbyStreams = standbySources.slice(0, standbyCap).map((m) => ({
     id: `${m.machineId}::standby`,
     kind: "standby",
@@ -402,7 +415,7 @@ export function deriveMatrixStreams({
     standbyStreams.push(buildBusStream({ fleet, network, daily, scopedMachines }));
   }
 
-  return standbyStreams.slice(0, cap);
+  return Number.isFinite(cap) ? standbyStreams.slice(0, cap) : standbyStreams;
 }
 
 function buildBusStream({ fleet = {}, network = null, daily = null, scopedMachines = [] }) {
@@ -438,9 +451,9 @@ function buildBusStream({ fleet = {}, network = null, daily = null, scopedMachin
 export function reconcileMatrixPaneSlots(
   prevSlots = [],
   nextStreams = [],
-  { nowMs = Date.now(), lingerMs = 7_000, collapseMs = 280, maxPanes = 8 } = {},
+  { nowMs = Date.now(), lingerMs = 7_000, collapseMs = 280, maxPanes = null } = {},
 ) {
-  const cap = Math.max(1, Math.min(12, Math.round(Number(maxPanes) || 8)));
+  const cap = resolvePaneCap(maxPanes);
   const incomingById = new Map();
   for (const s of Array.isArray(nextStreams) ? nextStreams : []) {
     if (s?.id && !incomingById.has(s.id)) incomingById.set(s.id, s);
@@ -455,6 +468,29 @@ export function reconcileMatrixPaneSlots(
     const matched = incomingById.get(slot.id);
     if (matched) {
       keptIds.add(slot.id);
+      if (matched.kind === "cli") {
+        const nextLifecycle = matched.lifecycle === "collapsing"
+          ? "collapsing"
+          : matched.status !== "running" || matched.lifecycle === "lingering"
+            ? "lingering"
+            : slot.lifecycle === "spawning" && nowMs - (slot.spawnedAtMs || 0) < 320
+              ? "spawning"
+              : "running";
+        const remain = nextLifecycle === "lingering"
+          ? (Number.isFinite(Number(matched.lingerRemainingMs)) ? Math.max(0, Number(matched.lingerRemainingMs)) : lingerMs)
+          : 0;
+        slots.push({
+          ...slot,
+          prevStream: slot.stream,
+          stream: matched,
+          lifecycle: nextLifecycle,
+          lingerUntilMs: nextLifecycle === "lingering" ? nowMs + remain : 0,
+          lingerRemainingMs: remain,
+          collapseUntilMs: nextLifecycle === "collapsing" ? (slot.collapseUntilMs || nowMs + collapseMs) : 0,
+          lastTickAtMs: nowMs,
+        });
+        continue;
+      }
       const wasWaking = slot.lifecycle === "lingering" || slot.lifecycle === "collapsing";
       const nextLifecycle = wasWaking
         ? "running"
@@ -489,6 +525,28 @@ export function reconcileMatrixPaneSlots(
         lingerRemainingMs: 0,
         collapseUntilMs: 0,
       });
+      continue;
+    }
+
+    if (slot.stream?.kind === "cli") {
+      if (slot.lifecycle === "collapsing") {
+        if (nowMs < (slot.collapseUntilMs || 0)) {
+          keptIds.add(slot.id);
+          slots.push({ ...slot, lastTickAtMs: nowMs });
+        } else {
+          events.push({ id: slot.id, type: "removed" });
+        }
+      } else {
+        keptIds.add(slot.id);
+        events.push({ id: slot.id, type: "collapse" });
+        slots.push({
+          ...slot,
+          lifecycle: "collapsing",
+          lingerRemainingMs: 0,
+          collapseUntilMs: nowMs + collapseMs,
+          lastTickAtMs: nowMs,
+        });
+      }
       continue;
     }
 
@@ -561,14 +619,18 @@ export function reconcileMatrixPaneSlots(
     if (keptIds.has(stream.id)) continue;
     keptIds.add(stream.id);
     events.push({ id: stream.id, type: "spawn" });
+    const isCliLingering = stream.kind === "cli" && (stream.status !== "running" || stream.lifecycle === "lingering");
+    const initRemain = isCliLingering
+      ? (Number.isFinite(Number(stream.lingerRemainingMs)) ? Math.max(0, Number(stream.lingerRemainingMs)) : lingerMs)
+      : 0;
     slots.push({
       id: stream.id,
       stream,
       prevStream: null,
-      lifecycle: "spawning",
+      lifecycle: isCliLingering ? "lingering" : "spawning",
       spawnedAtMs: nowMs,
-      lingerUntilMs: 0,
-      lingerRemainingMs: 0,
+      lingerUntilMs: isCliLingering ? nowMs + initRemain : 0,
+      lingerRemainingMs: initRemain,
       collapseUntilMs: 0,
       pinned: false,
       hovered: false,
@@ -576,7 +638,7 @@ export function reconcileMatrixPaneSlots(
     });
   }
 
-  return { slots: slots.slice(0, cap), events };
+  return { slots: Number.isFinite(cap) ? slots.slice(0, cap) : slots, events };
 }
 
 function formatDeltaTps(curr, prev) {

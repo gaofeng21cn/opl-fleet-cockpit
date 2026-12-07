@@ -116,7 +116,8 @@ const MatrixTerminalPane = memo(function MatrixTerminalPane({
   const remainMs = isLingering
     ? Math.max(0, Number.isFinite(slot.lingerRemainingMs) ? slot.lingerRemainingMs : (slot.lingerUntilMs || nowMs) - nowMs)
     : 0;
-  const barWidthPct = isLingering ? Math.max(4, Math.min(100, (remainMs / LINGER_DURATION_MS) * 100)) : 100;
+  const lingerDurationMs = isCli ? Math.max(LINGER_DURATION_MS, 12_000) : LINGER_DURATION_MS;
+  const barWidthPct = isLingering ? Math.max(4, Math.min(100, (remainMs / lingerDurationMs) * 100)) : 100;
 
   let stateText = "READY";
   let stateClass = "";
@@ -335,8 +336,6 @@ export function MatrixCockpitView({
   const [renderTick, setRenderTick] = useState(0);
 
   const timeZone = status?.site?.timeZone || "Asia/Shanghai";
-  const maxPanes = stageLayout.width < 760 ? 6 : 8;
-  const compactViewport = stageLayout.width < 720 || Boolean(isKioskUa);
   const livePanes = liveMatrix?.enabled === false ? [] : (liveMatrix?.panes || []);
 
   // Persistent stream buffers & lifecycle state
@@ -360,10 +359,8 @@ export function MatrixCockpitView({
     tickerEntries,
     livePanes,
     liveCliEnabled,
-    compactViewport,
     timeZone,
     viewMode,
-    maxPanes,
     lastArrivalAt,
   });
   telemetryRef.current = {
@@ -379,10 +376,8 @@ export function MatrixCockpitView({
     tickerEntries,
     livePanes,
     liveCliEnabled,
-    compactViewport,
     timeZone,
     viewMode,
-    maxPanes,
     lastArrivalAt,
   };
 
@@ -435,18 +430,17 @@ export function MatrixCockpitView({
       daily: snap.status?.daily,
       livePanes: snap.livePanes,
       liveCliEnabled: snap.liveCliEnabled,
-      compactViewport: snap.compactViewport,
       displayScope: snap.displayScope,
       selected: snap.selected,
       forceWall: snap.viewMode === "wall",
-      maxPanes: snap.maxPanes,
+      maxPanes: null,
     });
 
     const { slots, events } = reconcileMatrixPaneSlots(slotsRef.current, derived, {
       nowMs,
       lingerMs: LINGER_DURATION_MS,
       collapseMs: COLLAPSE_DURATION_MS,
-      maxPanes: snap.maxPanes,
+      maxPanes: null,
     });
 
     const stamp = formatClockLabel(nowMs, snap.timeZone);
@@ -511,12 +505,12 @@ export function MatrixCockpitView({
     setRenderTick((t) => (t + 1) % 1_000_000);
   }, [appendLines]);
 
-  // Reconcile immediately whenever telemetry props or viewMode/maxPanes update
+  // Reconcile immediately whenever telemetry props or viewMode update
   useEffect(() => {
     const arrivedNow = lastArrivalAt && lastArrivalAt !== lastProcessedArrivalRef.current;
     if (arrivedNow) lastProcessedArrivalRef.current = lastArrivalAt;
     syncStreamsAndSlots(Date.now(), { incomingTelemetry: Boolean(arrivedNow || slotsRef.current.length === 0) });
-  }, [compactViewport, displayScope, fleet, lastArrivalAt, liveCliEnabled, livePanes, machines, maxPanes, network, selected, status?.daily, syncStreamsAndSlots, tickerEntries, viewMode]);
+  }, [displayScope, fleet, lastArrivalAt, liveCliEnabled, livePanes, machines, network, selected, status?.daily, syncStreamsAndSlots, tickerEntries, viewMode]);
 
   const showRadar = viewMode === "radar" || (viewMode === "auto" && paneSlots.length === 0);
 
@@ -971,6 +965,7 @@ export function MatrixCockpitView({
   }, [bspRects]);
 
   const hasLiveCli = paneSlots.some((s) => s.stream?.kind === "cli");
+  const paneDensity = paneSlots.length >= 6 ? "ultra" : paneSlots.length >= 3 ? "dense" : "normal";
   const shift = isKioskUa && !paused ? burnInShiftOffset(Date.now()) : { x: 0, y: 0 };
   const stampLabel = useMemo(() => formatClockLabel(status?.generatedAt || Date.now(), timeZone), [lastArrivalAt, status?.generatedAt, timeZone]);
   const nowMs = Date.now();
@@ -1074,7 +1069,11 @@ export function MatrixCockpitView({
             </div>
           </div>
         ) : (
-          <div className="matrix-bsp-layer">
+          <div
+            className="matrix-bsp-layer"
+            data-pane-density={paneDensity}
+            data-pane-count={paneSlots.length}
+          >
             {paneSlots.map((slot) => {
               const rect = rectById.get(slot.id) || { x: 0, y: 0, w: 100, h: 100 };
               const buf = buffersRef.current.get(slot.id);

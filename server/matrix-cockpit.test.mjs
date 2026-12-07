@@ -44,10 +44,10 @@ nodeTest("advanceRadarSweep completes uninterrupted 360° rotations and detects 
   assert.equal(didSweepCrossAngle(6.2, 0.09, 3.14), false);
 });
 
-nodeTest("computeCockpitBspRects conserves 100% area with zero overlap across 1..8 panes", () => {
-  for (let count = 1; count <= 8; count++) {
+nodeTest("computeCockpitBspRects conserves 100% area with zero overlap across 1..16 panes", () => {
+  for (let count = 1; count <= 16; count++) {
     const ids = Array.from({ length: count }, (_, idx) => `p-${idx}`);
-    for (const aspect of [16 / 9, 9 / 16]) {
+    for (const aspect of [16 / 9, 640 / 330, 9 / 16]) {
       const rects = computeCockpitBspRects(ids, aspect);
       assert.equal(rects.length, count);
       const area = rects.reduce((acc, r) => acc + r.w * r.h, 0);
@@ -219,7 +219,7 @@ nodeTest("stream formatters emit strictly allowlisted scrolling telemetry lines"
   assert.match(tickLines[0].text, /\+42\.0/);
 });
 
-nodeTest("deriveMatrixStreams prioritizes real CLI panes when active, caps compact viewport to 2, and falls back to telemetry", () => {
+nodeTest("deriveMatrixStreams tiles all active CLI panes without compact viewport caps and shrinks on completion", () => {
   const livePanes = [
     {
       key: "alpha::p-done",
@@ -233,6 +233,7 @@ nodeTest("deriveMatrixStreams prioritizes real CLI panes when active, caps compa
       commandSummary: "pytest tests/",
       status: "completed",
       lifecycle: "lingering",
+      lingerRemainingMs: 1800,
       startedAt: "2026-12-07T00:00:01Z",
       lines: [{ text: "10 passed", tone: "primary" }],
     },
@@ -266,9 +267,39 @@ nodeTest("deriveMatrixStreams prioritizes real CLI panes when active, caps compa
       startedAt: "2026-12-07T00:00:03Z",
       lines: [{ text: "#1 CACHED", tone: "secondary" }],
     },
+    {
+      key: "gamma::p-run-3",
+      machineId: "gamma",
+      machineName: "Gamma",
+      paneId: "p-run-3",
+      executedOn: "mini-m5",
+      originCarrier: "codex",
+      routeChannel: "lan",
+      taskCategory: "lint_typecheck",
+      commandSummary: "npm run typecheck",
+      status: "running",
+      lifecycle: "running",
+      startedAt: "2026-12-07T00:00:04Z",
+      lines: [{ text: "Checking...", tone: "normal" }],
+    },
+    {
+      key: "delta::p-run-4",
+      machineId: "delta",
+      machineName: "Delta",
+      paneId: "p-run-4",
+      executedOn: "mbp-i9",
+      originCarrier: "claude",
+      routeChannel: "tailscale_or_ssh",
+      taskCategory: "media_render",
+      commandSummary: "ffmpeg -i in.mov out.mp4",
+      status: "running",
+      lifecycle: "running",
+      startedAt: "2026-12-07T00:00:05Z",
+      lines: [{ text: "frame=120", tone: "normal" }],
+    },
   ];
 
-  // Running panes sort ahead of completed; compact viewport caps at 2
+  // Running panes sort ahead of completed; compact viewport keeps all 5 CLI panes without forcing telemetry fillers
   const compactStreams = deriveMatrixStreams({
     livePanes,
     liveCliEnabled: true,
@@ -277,9 +308,38 @@ nodeTest("deriveMatrixStreams prioritizes real CLI panes when active, caps compa
   });
   assert.deepEqual(
     compactStreams.map((s) => s.id),
-    ["cli::alpha::p-run-1", "cli::beta::p-run-2"],
+    [
+      "cli::alpha::p-run-1",
+      "cli::beta::p-run-2",
+      "cli::gamma::p-run-3",
+      "cli::delta::p-run-4",
+      "cli::alpha::p-done",
+    ],
   );
-  assert.equal(compactStreams[0].kind, "cli");
+  assert.equal(compactStreams.every((s) => s.kind === "cli"), true);
+  assert.equal(compactStreams[4].lingerRemainingMs, 1800);
+
+  // CLI completion projects server lingerRemainingMs and collapses immediately once server drops it (no second 7s wait)
+  let cliSlots = reconcileMatrixPaneSlots([], compactStreams, { nowMs: 10_000, lingerMs: 7_000, collapseMs: 280 });
+  assert.equal(cliSlots.slots.length, 5);
+  const doneSlot = cliSlots.slots.find((s) => s.id === "cli::alpha::p-done");
+  assert.equal(doneSlot?.lifecycle, "lingering");
+  assert.equal(doneSlot?.lingerRemainingMs, 1800);
+
+  cliSlots = reconcileMatrixPaneSlots(
+    cliSlots.slots,
+    compactStreams.filter((s) => s.id !== "cli::alpha::p-done"),
+    { nowMs: 12_000, lingerMs: 7_000, collapseMs: 280 },
+  );
+  const collapsingSlot = cliSlots.slots.find((s) => s.id === "cli::alpha::p-done");
+  assert.equal(collapsingSlot?.lifecycle, "collapsing");
+  cliSlots = reconcileMatrixPaneSlots(
+    cliSlots.slots,
+    compactStreams.filter((s) => s.id !== "cli::alpha::p-done"),
+    { nowMs: 12_300, lingerMs: 7_000, collapseMs: 280 },
+  );
+  assert.equal(cliSlots.slots.length, 4);
+  assert.equal(cliSlots.slots.some((s) => s.id === "cli::alpha::p-done"), false);
 
   // Host scope matches machineId or executedOn
   const hostCli = deriveLiveCliStreams({
