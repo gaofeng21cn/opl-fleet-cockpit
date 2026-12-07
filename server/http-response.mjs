@@ -1,6 +1,13 @@
 export const RESPONSE_CHUNK_BYTES = 16 * 1024;
 export const RESPONSE_WRITE_TIMEOUT_MS = 10_000;
 
+export function staticAssetCacheControl(relativePath) {
+  const normalized = String(relativePath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+  return normalized.startsWith("assets/")
+    ? "public, max-age=31536000, immutable"
+    : "no-cache";
+}
+
 export async function sendBody(response, statusCode, body, {
   headers = {},
   headOnly = false,

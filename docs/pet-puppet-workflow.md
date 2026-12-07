@@ -61,6 +61,7 @@
      --check-png /tmp/xunxun_assembly_check.png
    ```
    （猫头鹰对应使用 [pack-owl-puppet.py](../scripts/pack-owl-puppet.py)）。脚本内置品红泛洪抠图与边缘溢色消除（spill suppression），会自动生成紧凑 `puppet-atlas.webp`、`puppet-rig.json` 与装配验收静帧 `--check-png`。
+   - 若更新了 `puppet-atlas.webp` 或 `puppet-rig.json`，请同步递增 [pet-display.mjs](../src/pet-display.mjs) 中对应的 `XUNXUN_PUPPET_ASSET_REV` / `OWL_PUPPET_ASSET_REV`，确保 Web 与 HTC 5G Hub Kiosk 立即跳过旧缓存。
 4. **视觉与多状态验收**：
    - 先审查 `--check-png`，确认无品红紫边、无关节错位或悬空、部件边缘完整无截断。
    - 再到 Cockpit `Pet` 视图逐一预览 `idle` / `running` / `turbo` / `waiting` / `failed` / `sleep` 及点击交互态，确认 4 种表情切换时头部轮廓完全稳固不跳帧。
