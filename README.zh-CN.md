@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-logo-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-logo.png" />
-    <img src="assets/branding/opl-fleet-cockpit-logo.png" alt="OPL Fleet Cockpit 标志" width="132" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-logo-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-logo.webp" />
+    <img src="assets/branding/opl-fleet-cockpit-logo.webp" alt="OPL Fleet Cockpit 标志" width="132" decoding="async" />
   </picture>
 </p>
 
@@ -22,23 +22,23 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/readme-gallery/htc-load.png" alt="HTC 5G Hub 上运行的单机 Codex 负载界面" width="100%">
+  <img src="./docs/assets/readme-gallery/htc-load.webp" alt="HTC 5G Hub 上运行的单机 Codex 负载界面" width="100%" decoding="async" loading="lazy">
 </p>
 
 <p align="center"><sub>来自已部署 HTC 5G Hub 常驻屏的 1280×720 实机截图</sub></p>
 
 <table>
   <tr>
-    <td width="50%"><img src="./docs/assets/readme-gallery/htc-overview.png" alt="总览界面"></td>
-    <td width="50%"><img src="./docs/assets/readme-gallery/htc-network.png" alt="网络界面"></td>
+    <td width="50%"><img src="./docs/assets/readme-gallery/htc-overview.webp" alt="总览界面" decoding="async" loading="lazy"></td>
+    <td width="50%"><img src="./docs/assets/readme-gallery/htc-network.webp" alt="网络界面" decoding="async" loading="lazy"></td>
   </tr>
   <tr>
     <td align="center"><sub>总览</sub></td>
     <td align="center"><sub>网络</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="./docs/assets/readme-gallery/htc-machines.png" alt="机器界面"></td>
-    <td width="50%"><img src="./docs/assets/readme-gallery/htc-pet.png" alt="Codex 宠物界面"></td>
+    <td width="50%"><img src="./docs/assets/readme-gallery/htc-machines.webp" alt="机器界面" decoding="async" loading="lazy"></td>
+    <td width="50%"><img src="./docs/assets/readme-gallery/htc-pet.webp" alt="Codex 宠物界面" decoding="async" loading="lazy"></td>
   </tr>
   <tr>
     <td align="center"><sub>机器</sub></td>
@@ -50,10 +50,10 @@
 
 <table>
   <tr>
-    <td width="25%"><img src="./docs/assets/readme-gallery/ios-home.png" alt="OPL Fleet Cockpit 原生 iPhone 首页"></td>
-    <td width="25%"><img src="./docs/assets/readme-gallery/ios-load.png" alt="iPhone 上完整显示的竖屏负载动画"></td>
-    <td width="25%"><img src="./docs/assets/readme-gallery/ios-pet.png" alt="iPhone 上的 Codex 宠物显示"></td>
-    <td width="25%"><img src="./docs/assets/readme-gallery/ios-live-activity.jpg" alt="iPhone 锁定屏幕上的 OPL Fleet Cockpit 负载实时活动"></td>
+    <td width="25%"><img src="./docs/assets/readme-gallery/ios-home.webp" alt="OPL Fleet Cockpit 原生 iPhone 首页" decoding="async" loading="lazy"></td>
+    <td width="25%"><img src="./docs/assets/readme-gallery/ios-load.webp" alt="iPhone 上完整显示的竖屏负载动画" decoding="async" loading="lazy"></td>
+    <td width="25%"><img src="./docs/assets/readme-gallery/ios-pet.webp" alt="iPhone 上的 Codex 宠物显示" decoding="async" loading="lazy"></td>
+    <td width="25%"><img src="./docs/assets/readme-gallery/ios-live-activity.webp" alt="iPhone 锁定屏幕上的 OPL Fleet Cockpit 负载实时活动" decoding="async" loading="lazy"></td>
   </tr>
   <tr>
     <td align="center"><sub>首页</sub></td>
@@ -86,9 +86,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-overview-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-overview.png" />
-    <img src="assets/branding/opl-fleet-cockpit-overview.png" alt="OPL Fleet Cockpit 遥测架构总览" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-overview-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-overview.webp" />
+    <img src="assets/branding/opl-fleet-cockpit-overview.webp" alt="OPL Fleet Cockpit 遥测架构总览" width="100%" decoding="async" loading="lazy" />
   </picture>
 </p>
 

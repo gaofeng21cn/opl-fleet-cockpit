@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-logo-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-logo.png" />
-    <img src="assets/branding/opl-fleet-cockpit-logo.png" alt="OPL Fleet Cockpit logo" width="132" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-logo-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-logo.webp" />
+    <img src="assets/branding/opl-fleet-cockpit-logo.webp" alt="OPL Fleet Cockpit logo" width="132" decoding="async" />
   </picture>
 </p>
 
@@ -22,23 +22,23 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/readme-gallery/htc-load.png" alt="Single-machine Codex load view running on an HTC 5G Hub" width="100%">
+  <img src="./docs/assets/readme-gallery/htc-load.webp" alt="Single-machine Codex load view running on an HTC 5G Hub" width="100%" decoding="async" loading="lazy">
 </p>
 
 <p align="center"><sub>Real 1280×720 capture from the deployed HTC 5G Hub kiosk</sub></p>
 
 <table>
   <tr>
-    <td width="50%"><img src="./docs/assets/readme-gallery/htc-overview.png" alt="Overview display"></td>
-    <td width="50%"><img src="./docs/assets/readme-gallery/htc-network.png" alt="Network display"></td>
+    <td width="50%"><img src="./docs/assets/readme-gallery/htc-overview.webp" alt="Overview display" decoding="async" loading="lazy"></td>
+    <td width="50%"><img src="./docs/assets/readme-gallery/htc-network.webp" alt="Network display" decoding="async" loading="lazy"></td>
   </tr>
   <tr>
     <td align="center"><sub>Overview</sub></td>
     <td align="center"><sub>Network</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="./docs/assets/readme-gallery/htc-machines.png" alt="Machines display"></td>
-    <td width="50%"><img src="./docs/assets/readme-gallery/htc-pet.png" alt="Codex pet display"></td>
+    <td width="50%"><img src="./docs/assets/readme-gallery/htc-machines.webp" alt="Machines display" decoding="async" loading="lazy"></td>
+    <td width="50%"><img src="./docs/assets/readme-gallery/htc-pet.webp" alt="Codex pet display" decoding="async" loading="lazy"></td>
   </tr>
   <tr>
     <td align="center"><sub>Machines</sub></td>
@@ -50,10 +50,10 @@
 
 <table>
   <tr>
-    <td width="25%"><img src="./docs/assets/readme-gallery/ios-home.png" alt="OPL Fleet Cockpit native iPhone Home"></td>
-    <td width="25%"><img src="./docs/assets/readme-gallery/ios-load.png" alt="Uncropped portrait Load animation on iPhone"></td>
-    <td width="25%"><img src="./docs/assets/readme-gallery/ios-pet.png" alt="Codex Pet display on iPhone"></td>
-    <td width="25%"><img src="./docs/assets/readme-gallery/ios-live-activity.jpg" alt="OPL Fleet Cockpit Load Live Activity on the iPhone Lock Screen"></td>
+    <td width="25%"><img src="./docs/assets/readme-gallery/ios-home.webp" alt="OPL Fleet Cockpit native iPhone Home" decoding="async" loading="lazy"></td>
+    <td width="25%"><img src="./docs/assets/readme-gallery/ios-load.webp" alt="Uncropped portrait Load animation on iPhone" decoding="async" loading="lazy"></td>
+    <td width="25%"><img src="./docs/assets/readme-gallery/ios-pet.webp" alt="Codex Pet display on iPhone" decoding="async" loading="lazy"></td>
+    <td width="25%"><img src="./docs/assets/readme-gallery/ios-live-activity.webp" alt="OPL Fleet Cockpit Load Live Activity on the iPhone Lock Screen" decoding="async" loading="lazy"></td>
   </tr>
   <tr>
     <td align="center"><sub>Home</sub></td>
@@ -86,9 +86,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-overview-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-overview.png" />
-    <img src="assets/branding/opl-fleet-cockpit-overview.png" alt="OPL Fleet Cockpit telemetry architecture" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-overview-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-overview.webp" />
+    <img src="assets/branding/opl-fleet-cockpit-overview.webp" alt="OPL Fleet Cockpit telemetry architecture" width="100%" decoding="async" loading="lazy" />
   </picture>
 </p>
 
