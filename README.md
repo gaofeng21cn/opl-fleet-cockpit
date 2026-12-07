@@ -84,6 +84,15 @@
 
 ## About
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-overview-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-overview.png" />
+    <img src="assets/branding/opl-fleet-cockpit-overview.png" alt="OPL Fleet Cockpit telemetry architecture" width="100%" />
+  </picture>
+</p>
+
+
 OPL Fleet Cockpit aggregates Codex activity, host pressure, optional router WAN
 metrics and pet state for a trusted LAN. Its Gateway owns telemetry aggregation,
 persistence, discovery and presentation. Fleet registry, policy, admission,

@@ -84,6 +84,15 @@
 
 ## 产品定位
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-fleet-cockpit-overview-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-fleet-cockpit-overview.png" />
+    <img src="assets/branding/opl-fleet-cockpit-overview.png" alt="OPL Fleet Cockpit 遥测架构总览" width="100%" />
+  </picture>
+</p>
+
+
 OPL Fleet Cockpit 在可信局域网聚合 Codex 活跃度、主机负载、可选路由器 WAN 指标及宠物状态。
 Gateway 拥有遥测聚合、持久化、发现和展示；Fleet registry、policy、admission、lease
 与 dispatch 由 OPL Flow、私有 Instance 和 Fleet Controller 负责。
