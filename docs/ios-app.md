@@ -53,7 +53,7 @@ open OPLFleetCockpit.xcodeproj
 
 App target facts:
 
-- Version / Build: `2.0.0` (`6`)
+- Version / Build: `2.0.0` (`7`)
 - App bundle ID: `cn.gaofeng.oplfleetcockpit`
 - Widget bundle ID: `cn.gaofeng.oplfleetcockpit.widgets`
 - App Group: `group.cn.gaofeng.oplfleetcockpit`

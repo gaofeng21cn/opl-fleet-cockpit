@@ -7,7 +7,7 @@ read the current app record, build and release setting from App Store Connect.
 ## Submission Identity
 
 - App name: `OPL Cockpit`
-- Version target: `2.0.0` (build `6`)
+- Version target: `2.0.0` (build `7`)
 - App Store Connect ID: `6797375745`
 - Bundle IDs, App Group, versions and signing profiles: `ios-app/project.yml`
 - SKU: `opl-fleet-cockpit-ios-2026`
