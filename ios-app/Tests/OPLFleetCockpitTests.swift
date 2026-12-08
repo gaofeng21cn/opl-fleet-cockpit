@@ -93,7 +93,7 @@ final class OPLFleetCockpitTests: XCTestCase {
         XCTAssertEqual(bundle.infoDictionary?["CFBundleDisplayName"] as? String, "OPL Cockpit")
         XCTAssertEqual(bundle.bundleIdentifier, "cn.gaofeng.oplfleetcockpit")
         XCTAssertEqual(bundle.infoDictionary?["CFBundleShortVersionString"] as? String, "2.0.0")
-        XCTAssertEqual(bundle.infoDictionary?["CFBundleVersion"] as? String, "6")
+        XCTAssertEqual(bundle.infoDictionary?["CFBundleVersion"] as? String, "7")
         let sceneManifest = try XCTUnwrap(bundle.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any])
         XCTAssertEqual(sceneManifest["UIApplicationSupportsMultipleScenes"] as? Bool, true)
         XCTAssertEqual(SharedSnapshotStore.appGroup, "group.cn.gaofeng.oplfleetcockpit")
@@ -210,7 +210,7 @@ final class OPLFleetCockpitTests: XCTestCase {
             widgetBundle.infoDictionary?["CFBundleDisplayName"] as? String,
             "OPL Fleet Cockpit Widgets"
         )
-        XCTAssertEqual(widgetBundle.infoDictionary?["CFBundleVersion"] as? String, "6")
+        XCTAssertEqual(widgetBundle.infoDictionary?["CFBundleVersion"] as? String, "7")
         XCTAssertEqual(widgetBundle.developmentLocalization, "en")
         XCTAssertTrue(widgetBundle.localizations.contains("zh-Hans"))
         XCTAssertNotNil(
