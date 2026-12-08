@@ -8,7 +8,7 @@
     "build:android": "vite build --base ./ --outDir android-kiosk/app/src/main/assets/ambient-ops --emptyOutDir",
     "dev": "vite --host 0.0.0.0",
     "start": "node server/server.mjs",
-    "test": "node --test server/*.test.mjs"
+    "test": "node --test server/*.test.mjs scripts/*.test.mjs"
   },
   "dependencies": {
     "bonjour-service": "^1.4.3",
