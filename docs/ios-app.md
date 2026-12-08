@@ -62,3 +62,16 @@ App target facts:
 - Minimum iOS version: iOS 18 (`UIApplicationSupportsMultipleScenes: true`)
 
 Debug uses automatic signing. Release archives use manual Apple Distribution signing and provisioning profiles declared in `ios-app/project.yml`. Store copy and review notes live in [App Store submission](app-store-submission.md).
+
+## TestFlight & Distribution
+
+Using `~/.config/opl/asc-testflight.json` (or `OPL_ASC_*` env vars), `scripts/distribute-ios.mjs` defaults to `cn.gaofeng.oplfleetcockpit` and automatically syncs uploaded builds to **all** internal and external TestFlight groups, enables tester auto-notifications, and submits Beta App Review when needed:
+
+```bash
+node scripts/distribute-ios.mjs archive /tmp/opl-cockpit-release
+node scripts/distribute-ios.mjs upload /tmp/opl-cockpit-release --whats-new "Release summary"
+node scripts/distribute-ios.mjs sync-groups --latest --whats-new "Release summary"
+node scripts/distribute-ios.mjs status --latest
+```
+
+Internal group `OPL Cockpit Internal Auto` (`hasAccessToAllBuilds: true`) also receives all future Xcode builds automatically from Apple, while `upload` / `sync-groups` keeps `Automatic Testers` and all external groups (`OPL Cockpit External`) synchronized in one pass.
