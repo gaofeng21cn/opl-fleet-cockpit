@@ -136,7 +136,7 @@ export function paintPetPedestal(context, width, height, elapsed, visual, palett
       : act === "review"
         ? palette.accent
         : act === "turbo"
-          ? hotAccent
+          ? palette.primary
           : stateToneColor(visual?.stateId, palette, themeId);
 
   const localHour = Number.isFinite(Number(visual?.localHour)) ? Number(visual.localHour) : 12;
@@ -518,20 +518,20 @@ function drawWaitingBeacon(context, cx, cy, radiusX, elapsed, warnColor) {
 }
 
 function drawWorkMatrixSparks(context, cx, baseY, radiusX, height, elapsed, isTurbo, palette) {
-  const count = isTurbo ? 16 : 7;
-  const cycle = isTurbo ? 1250 : 2300;
-  const colors = [palette.primary, palette.secondary, palette.warn, palette.accent];
+  const count = isTurbo ? 12 : 6;
+  const cycle = isTurbo ? 1150 : 2100;
+  const colors = [palette.primary, palette.secondary, palette.accent];
   context.save();
   for (let i = 0; i < count; i += 1) {
     const phase = loadParticlePhase(elapsed, cycle * (0.85 + (i % 4) * 0.1), (i * R2_ALPHA_X) % 1);
-    const side = i % 2 === 0 ? -1 : 1;
-    const lane = 0.36 + ((i * 37) % 10) / 20;
-    const x = cx + side * radiusX * lane + Math.sin(phase * Math.PI * 2 + i) * 3;
-    const y = baseY - phase * (height * (isTurbo ? 0.62 : 0.44));
-    const h = isTurbo ? (i % 3 === 0 ? 6 : 4) : 3;
+    const laneY = baseY - (height * (0.12 + ((i * 29) % 7) * 0.055));
+    const startX = cx - radiusX * 0.92;
+    const spanX = radiusX * 1.84;
+    const x = startX + phase * spanX;
+    const w = isTurbo ? (i % 3 === 0 ? 10 : 7) : 5;
     context.fillStyle = colors[i % colors.length];
-    context.globalAlpha = Math.sin(phase * Math.PI) * (isTurbo ? 0.85 : 0.54);
-    context.fillRect(Math.round(x), Math.round(y), 2, h);
+    context.globalAlpha = Math.sin(phase * Math.PI) * (isTurbo ? 0.58 : 0.36);
+    context.fillRect(Math.round(x), Math.round(laneY), w, 2);
   }
   context.restore();
 }

@@ -2576,9 +2576,14 @@ function FleetPetView({ status, machines, fleet, petActs, timeZone, theme = "obs
                     atlasUrl={puppet.atlasUrl}
                     effectiveAct={resolved.act}
                     timelineState={resolved.timelineState}
+                    workMode={resolved.workMode}
                     machineName={machine.machineName}
                     tps={resolved.tps}
-                    allowPatrol
+                    sessions={resolved.sessions}
+                    harnessCount={resolved.harnessCount}
+                    cpu={resolved.cpu}
+                    memory={resolved.memory}
+                    reasonPercent={resolved.reasonPercent}
                     compactPatrol
                     reduceMotion={reduceMotion}
                     paused={paused}
@@ -2753,9 +2758,14 @@ function HostPetView({
                 atlasUrl={puppet.atlasUrl}
                 effectiveAct={effectiveAct}
                 timelineState={resolvedAct?.timelineState}
+                workMode={resolvedAct?.workMode}
                 machineName={selected.machineName}
                 tps={hostTps}
-                allowPatrol
+                sessions={hostSessions}
+                harnessCount={resolvedAct?.harnessCount ?? 0}
+                cpu={cpu}
+                memory={mem}
+                reasonPercent={reasonPercent}
                 reduceMotion={reduceMotion}
                 paused={paused}
                 stateLabel={resolvedAct?.label || PET_STATE_LABELS[effectiveAct] || effectiveAct.toUpperCase()}

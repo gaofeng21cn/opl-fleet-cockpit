@@ -7,6 +7,11 @@ export const TURBO_ENTER_TPS = 5_000;
 export const TURBO_EXIT_TPS = 3_200;
 export const WORK_ENTER_TPS = 8;
 export const WORK_EXIT_TPS = 2;
+export const CPU_HOT_ENTER_PCT = 85;
+export const CPU_HOT_EXIT_PCT = 78;
+export const MEM_HOT_ENTER_PCT = 88;
+export const MEM_HOT_EXIT_PCT = 82;
+export const COT_ENTER_REASON_PCT = 25;
 export const SLEEP_IDLE_THRESHOLD_MS = 180_000;
 export const DONE_CELEBRATION_MS = 2_600;
 
@@ -351,9 +356,73 @@ export function effectiveHostSessions(machine) {
   return Math.max(directSessions, harnessSum);
 }
 
+export function effectiveActiveHarnessCount(machine) {
+  if (!machine?.harnesses || typeof machine.harnesses !== "object") return 0;
+  let count = 0;
+  for (const entry of Object.values(machine.harnesses)) {
+    if ((Number(entry?.tps) || 0) > 0 || (Number(entry?.activeSessions) || 0) > 0) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function effectiveReasonPercent(machine) {
+  if (Number.isFinite(Number(machine?.reasonPercent))) {
+    return Math.max(0, Math.min(100, Math.round(Number(machine.reasonPercent))));
+  }
+  const outputTok = Math.max(0, Number(machine?.oneMinute?.outputTokens) || 0);
+  const reasonTok = Math.max(0, Number(machine?.oneMinute?.reasoningOutputTokens) || 0);
+  return outputTok > 0 ? Math.min(100, Math.round((reasonTok / outputTok) * 100)) : 0;
+}
+
+export function resolvePetWorkMode({
+  tps = 0,
+  sessions = 0,
+  harnessCount = 0,
+  cpu = null,
+  memory = null,
+  reasonPercent = 0,
+  wasHot = false,
+} = {}) {
+  const cpuNum = cpu !== null && cpu !== undefined && cpu !== "" && Number.isFinite(Number(cpu)) ? Number(cpu) : null;
+  const memNum = memory !== null && memory !== undefined && memory !== "" && Number.isFinite(Number(memory)) ? Number(memory) : null;
+  const cpuHot = cpuNum !== null && (cpuNum >= CPU_HOT_ENTER_PCT || (wasHot && cpuNum >= CPU_HOT_EXIT_PCT));
+  const memHot = memNum !== null && (memNum >= MEM_HOT_ENTER_PCT || (wasHot && memNum >= MEM_HOT_EXIT_PCT));
+  const isHot = cpuHot || memHot;
+
+  if (isHot) {
+    return {
+      workMode: "hardware_hot",
+      isHot: true,
+      label: cpuHot ? "HEAVY CPU" : "HEAVY MEM",
+    };
+  }
+  if ((Number(reasonPercent) || 0) >= COT_ENTER_REASON_PCT) {
+    return {
+      workMode: "thinking",
+      isHot: false,
+      label: "THINKING",
+    };
+  }
+  if ((Number(sessions) || 0) >= 2 || (Number(harnessCount) || 0) >= 2) {
+    return {
+      workMode: "multitask",
+      isHot: false,
+      label: "MULTITASK",
+    };
+  }
+  return {
+    workMode: "coding",
+    isHot: false,
+    label: (Number(tps) || 0) >= TURBO_ENTER_TPS ? "TURBO" : "WORKING",
+  };
+}
+
 /**
  * Pure Schmitt-trigger state arbiter combining agent `pet.state` priority
- * with whole-host multi-harness TPS, sleep timeout, and task-completion celebration.
+ * with whole-host multi-harness TPS, hardware thermal load, CoT reasoning ratio,
+ * sleep timeout, and task-completion celebration.
  */
 export function resolveEffectivePetAct(
   machine,
@@ -369,11 +438,20 @@ export function resolveEffectivePetAct(
   const machineStatus = String(machine?.status || "live");
   const tps = effectiveHostTps(machine);
   const sessions = effectiveHostSessions(machine);
+  const harnessCount = effectiveActiveHarnessCount(machine);
+  const reasonPercent = effectiveReasonPercent(machine);
+  const cpu = machine?.cpuPercent !== null && machine?.cpuPercent !== undefined && machine?.cpuPercent !== "" && Number.isFinite(Number(machine.cpuPercent))
+    ? Number(machine.cpuPercent)
+    : null;
+  const memory = machine?.memoryPercent !== null && machine?.memoryPercent !== undefined && machine?.memoryPercent !== "" && Number.isFinite(Number(machine.memoryPercent))
+    ? Number(machine.memoryPercent)
+    : null;
   const safeHour = Number.isFinite(Number(localHour)) ? ((Math.floor(Number(localHour)) % 24) + 24) % 24 : 12;
 
   const prevAct = previousTracker?.act || null;
   const wasTurbo = prevAct === "turbo";
   const wasWorking = prevAct === "work" || wasTurbo;
+  const wasHot = Boolean(previousTracker?.wasHot);
   const prevPeakTps = Math.max(0, Number(previousTracker?.workingPeakTps) || 0);
   let idleSinceMs = Number.isFinite(previousTracker?.idleSinceMs) ? previousTracker.idleSinceMs : null;
   let doneUntilMs = Number.isFinite(previousTracker?.doneUntilMs) ? previousTracker.doneUntilMs : 0;
@@ -383,11 +461,16 @@ export function resolveEffectivePetAct(
     return {
       act: "failed",
       timelineState: "failed",
+      workMode: null,
       label: "OFFLINE",
       tps,
       sessions,
+      harnessCount,
+      reasonPercent,
+      cpu,
+      memory,
       justCompleted: false,
-      tracker: { act: "failed", workingPeakTps: 0, idleSinceMs: null, doneUntilMs: 0 },
+      tracker: { act: "failed", workingPeakTps: 0, idleSinceMs: null, doneUntilMs: 0, wasHot: false },
     };
   }
 
@@ -396,11 +479,16 @@ export function resolveEffectivePetAct(
     return {
       act: "waiting",
       timelineState: "waiting",
+      workMode: null,
       label: "NEEDS INPUT",
       tps,
       sessions,
+      harnessCount,
+      reasonPercent,
+      cpu,
+      memory,
       justCompleted: false,
-      tracker: { act: "waiting", workingPeakTps: prevPeakTps, idleSinceMs: null, doneUntilMs: 0 },
+      tracker: { act: "waiting", workingPeakTps: prevPeakTps, idleSinceMs: null, doneUntilMs: 0, wasHot: false },
     };
   }
 
@@ -409,13 +497,28 @@ export function resolveEffectivePetAct(
     return {
       act: "review",
       timelineState: "review",
+      workMode: null,
       label: "REVIEWING",
       tps,
       sessions,
+      harnessCount,
+      reasonPercent,
+      cpu,
+      memory,
       justCompleted: false,
-      tracker: { act: "review", workingPeakTps: 0, idleSinceMs: null, doneUntilMs: 0 },
+      tracker: { act: "review", workingPeakTps: 0, idleSinceMs: null, doneUntilMs: 0, wasHot: false },
     };
   }
+
+  const modeInfo = resolvePetWorkMode({
+    tps,
+    sessions,
+    harnessCount,
+    cpu,
+    memory,
+    reasonPercent,
+    wasHot,
+  });
 
   // Priority 3: Whole-host load ladder with Schmitt hysteresis
   const isTurbo = tps >= TURBO_ENTER_TPS || (wasTurbo && tps >= TURBO_EXIT_TPS);
@@ -423,33 +526,47 @@ export function resolveEffectivePetAct(
     return {
       act: "turbo",
       timelineState: "turbo",
-      label: "TURBO",
+      workMode: modeInfo.workMode,
+      label: modeInfo.isHot ? modeInfo.label : "TURBO",
       tps,
       sessions,
+      harnessCount,
+      reasonPercent,
+      cpu,
+      memory,
       justCompleted: false,
       tracker: {
         act: "turbo",
         workingPeakTps: Math.max(prevPeakTps, tps),
         idleSinceMs: null,
         doneUntilMs: 0,
+        wasHot: modeInfo.isHot,
       },
     };
   }
 
-  const isWork = rawState === "running" || tps >= WORK_ENTER_TPS || (wasWorking && tps >= WORK_EXIT_TPS);
+  const isWork = rawState === "running" || modeInfo.isHot || tps >= WORK_ENTER_TPS || (wasWorking && tps >= WORK_EXIT_TPS);
   if (isWork) {
     return {
       act: "work",
       timelineState: "running",
-      label: "WORKING",
+      workMode: modeInfo.workMode,
+      label: modeInfo.isHot
+        ? modeInfo.label
+        : (modeInfo.workMode === "thinking" ? "THINKING" : "WORKING"),
       tps,
       sessions,
+      harnessCount,
+      reasonPercent,
+      cpu,
+      memory,
       justCompleted: false,
       tracker: {
         act: "work",
         workingPeakTps: Math.max(prevPeakTps, tps),
         idleSinceMs: null,
         doneUntilMs: 0,
+        wasHot: modeInfo.isHot,
       },
     };
   }
@@ -466,15 +583,21 @@ export function resolveEffectivePetAct(
     return {
       act: "done",
       timelineState: "jumping",
+      workMode: null,
       label: "DONE",
       tps,
       sessions,
+      harnessCount,
+      reasonPercent,
+      cpu,
+      memory,
       justCompleted,
       tracker: {
         act: "done",
         workingPeakTps: 0,
         idleSinceMs: idleSinceMs ?? nowMs,
         doneUntilMs,
+        wasHot: false,
       },
     };
   }
@@ -490,22 +613,32 @@ export function resolveEffectivePetAct(
     return {
       act: "sleep",
       timelineState: "sleep",
+      workMode: null,
       label: "SLEEPING",
       tps,
       sessions,
+      harnessCount,
+      reasonPercent,
+      cpu,
+      memory,
       justCompleted: false,
-      tracker: { act: "sleep", workingPeakTps: 0, idleSinceMs, doneUntilMs: 0 },
+      tracker: { act: "sleep", workingPeakTps: 0, idleSinceMs, doneUntilMs: 0, wasHot: false },
     };
   }
 
   return {
     act: "chill",
     timelineState: sessions > 0 ? "standby" : "idle",
+    workMode: null,
     label: sessions > 0 ? "STANDBY" : "CHILL",
     tps,
     sessions,
+    harnessCount,
+    reasonPercent,
+    cpu,
+    memory,
     justCompleted: false,
-    tracker: { act: "chill", workingPeakTps: 0, idleSinceMs, doneUntilMs: 0 },
+    tracker: { act: "chill", workingPeakTps: 0, idleSinceMs, doneUntilMs: 0, wasHot: false },
   };
 }
 

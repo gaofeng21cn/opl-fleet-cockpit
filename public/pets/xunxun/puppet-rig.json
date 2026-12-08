@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "species": "xunxun",
   "atlasWidth": 1024,
   "atlasHeight": 512,
@@ -111,6 +111,30 @@
       "h": 74,
       "pivotX": 0.54,
       "pivotY": 0.14
+    },
+    "run_torso": {
+      "x": 680,
+      "y": 204,
+      "w": 204,
+      "h": 117,
+      "pivotX": 0.48,
+      "pivotY": 0.56
+    },
+    "run_fore": {
+      "x": 680,
+      "y": 348,
+      "w": 104,
+      "h": 102,
+      "pivotX": 0.76,
+      "pivotY": 0.24
+    },
+    "run_hind": {
+      "x": 804,
+      "y": 348,
+      "w": 128,
+      "h": 111,
+      "pivotX": 0.28,
+      "pivotY": 0.3
     }
   },
   "joints": {
@@ -171,6 +195,36 @@
       "dy": -88,
       "scale": 0.85,
       "restRot": 0.23
+    },
+    "run_torso": {
+      "x": 192,
+      "y": 378,
+      "scale": 0.85,
+      "restRot": 0.0
+    },
+    "run_fore_l": {
+      "dx": -52,
+      "dy": 22,
+      "scale": 0.79,
+      "restRot": 0.0
+    },
+    "run_fore_r": {
+      "dx": -62,
+      "dy": 18,
+      "scale": 0.73,
+      "restRot": 0.0
+    },
+    "run_hind_l": {
+      "dx": 48,
+      "dy": 10,
+      "scale": 0.81,
+      "restRot": 0.0
+    },
+    "run_hind_r": {
+      "dx": 36,
+      "dy": 8,
+      "scale": 0.75,
+      "restRot": 0.0
     }
   },
   "glowAnchors": {

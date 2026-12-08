@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "species": "ledger-owl",
   "atlasWidth": 1024,
   "atlasHeight": 512,
@@ -87,6 +87,22 @@
       "h": 106,
       "pivotX": 0.46,
       "pivotY": 0.14
+    },
+    "wing_r_flight": {
+      "x": 252,
+      "y": 248,
+      "w": 156,
+      "h": 180,
+      "pivotX": 0.22,
+      "pivotY": 0.18
+    },
+    "wing_l_flight": {
+      "x": 712,
+      "y": 360,
+      "w": 125,
+      "h": 144,
+      "pivotX": 0.78,
+      "pivotY": 0.18
     }
   },
   "joints": {
@@ -129,6 +145,18 @@
       "x": 180,
       "y": 198,
       "scale": 0.96
+    },
+    "wing_r_flight": {
+      "x": 114,
+      "y": 218,
+      "scale": 0.88,
+      "restRot": 2.26
+    },
+    "wing_l_flight": {
+      "x": 246,
+      "y": 218,
+      "scale": 1.1,
+      "restRot": -2.26
     }
   },
   "glowAnchors": {
