@@ -843,15 +843,11 @@ final class OPLFleetCockpitStore {
         }
     }
 
-    private func applyStatusSnapshot(_ fetched: AmbientStatus, sourceURL: URL, transport nextTransport: TransportKind) {
+    func applyStatusSnapshot(_ fetched: AmbientStatus, sourceURL: URL, transport nextTransport: TransportKind) {
         let previous = status
         status = fetched
         recordHistory(fetched)
         recordTickerDiff(previous: previous, current: fetched)
-        if let selectedMachineID,
-           !fetched.machines.contains(where: { $0.machineId == selectedMachineID }) {
-            self.selectedMachineID = nil
-        }
         connectionState = fetched.overallStatus == "live" ? .live : .stale
         transport = nextTransport
         lastArrivalAt = .now

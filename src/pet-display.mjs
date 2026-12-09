@@ -59,15 +59,94 @@ export const PET_ANIMATIONS = Object.freeze({
   waving: animation("waving", 3, [140, 140, 140, 280]),
 });
 
+function machineEffectiveTps(machine) {
+  const direct = Math.max(0, Number(machine?.oneMinute?.tps) || 0);
+  if (!machine?.harnesses || typeof machine.harnesses !== "object") return direct;
+  let harnessSum = 0;
+  for (const entry of Object.values(machine.harnesses)) {
+    harnessSum += Math.max(0, Number(entry?.tps) || 0);
+  }
+  return Math.max(direct, harnessSum);
+}
+
+function machineEffectiveSessions(machine) {
+  const direct = Math.max(0, Math.round(Number(machine?.activeSessions) || 0));
+  if (!machine?.harnesses || typeof machine.harnesses !== "object") return direct;
+  let harnessSum = 0;
+  for (const entry of Object.values(machine.harnesses)) {
+    harnessSum += Math.max(0, Math.round(Number(entry?.activeSessions) || 0));
+  }
+  return Math.max(direct, harnessSum);
+}
+
+function machineTimestampMs(machine) {
+  const parsed = Date.parse(machine?.generatedAt || "");
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export function selectDisplayMachine(machines, selectedMachineId, followMode) {
   const candidates = Array.isArray(machines) ? machines : [];
+  if (followMode !== "auto") {
+    return candidates.find((machine) => machine.machineId === selectedMachineId) || null;
+  }
   const autoMachine = [...candidates].sort((a, b) => {
-    if (a.status === "live" && b.status !== "live") return -1;
-    if (a.status !== "live" && b.status === "live") return 1;
-    return new Date(b.generatedAt).valueOf() - new Date(a.generatedAt).valueOf();
+    const aLive = a?.status === "live";
+    const bLive = b?.status === "live";
+    if (aLive !== bLive) return aLive ? -1 : 1;
+
+    if (aLive && bLive) {
+      const aWaiting = a?.pet?.state === "waiting";
+      const bWaiting = b?.pet?.state === "waiting";
+      if (aWaiting !== bWaiting) return aWaiting ? -1 : 1;
+    }
+
+    const aTps = machineEffectiveTps(a);
+    const bTps = machineEffectiveTps(b);
+    const aSessions = machineEffectiveSessions(a);
+    const bSessions = machineEffectiveSessions(b);
+    const aWorking = aLive && (aTps > 0.05 || aSessions > 0);
+    const bWorking = bLive && (bTps > 0.05 || bSessions > 0);
+    if (aWorking !== bWorking) return aWorking ? -1 : 1;
+
+    if (aWorking && bWorking) {
+      if (bTps !== aTps) return bTps - aTps;
+      if (bSessions !== aSessions) return bSessions - aSessions;
+    }
+
+    if (selectedMachineId) {
+      const aSelected = a?.machineId === selectedMachineId;
+      const bSelected = b?.machineId === selectedMachineId;
+      if (aSelected !== bSelected) return aSelected ? -1 : 1;
+    }
+
+    return machineTimestampMs(b) - machineTimestampMs(a);
   })[0];
-  if (followMode === "auto") return autoMachine;
-  return candidates.find((machine) => machine.machineId === selectedMachineId) || null;
+  return autoMachine || null;
+}
+
+export function resolveDisplayMachineSelection(machines, selectedMachineId, followMode) {
+  const candidates = Array.isArray(machines) ? machines : [];
+  const exact = selectDisplayMachine(candidates, selectedMachineId, followMode);
+  if (exact) {
+    return {
+      machine: exact,
+      pinnedMissing: false,
+      pinnedMachineId: followMode === "fixed" ? selectedMachineId : null,
+    };
+  }
+  if (followMode === "fixed" && selectedMachineId) {
+    const fallback = selectDisplayMachine(candidates, null, "auto") || null;
+    return {
+      machine: fallback,
+      pinnedMissing: true,
+      pinnedMachineId: selectedMachineId,
+    };
+  }
+  return {
+    machine: null,
+    pinnedMissing: false,
+    pinnedMachineId: null,
+  };
 }
 
 export function selectedMachineIdForFollowMode(selectedMachineId, displayedMachine, nextMode) {

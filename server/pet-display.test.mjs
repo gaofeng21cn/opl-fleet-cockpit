@@ -10,6 +10,7 @@ import {
   petPlaybackForState,
   petSpriteKey,
   petSpriteGrid,
+  resolveDisplayMachineSelection,
   resolveDisplayPet,
   resolvePetSpriteUrl,
   selectDisplayMachine,
@@ -53,6 +54,82 @@ test("fixing automatic follow captures the machine currently on screen", () => {
     selectedMachineIdForFollowMode("older-live", { machineId: "newer-live" }, "auto"),
     "older-live",
   );
+});
+
+test("automatic pet display prefers working hosts over idle hosts with newer heartbeats", () => {
+  const machines = [
+    machine("shuting-macbook-pro", "Shuting的MacBook Pro", "live", "2026-12-10T00:00:22.000Z", {
+      tps: 0,
+      activeSessions: 0,
+      petState: "idle",
+    }),
+    machine("gaofeng-mini", "Gaofeng-Mini", "live", "2026-12-10T00:00:18.000Z", {
+      tps: 0,
+      activeSessions: 0,
+      harnesses: { antigravity: { tps: 36_480, activeSessions: 3, requests: 10 } },
+      petState: "running",
+    }),
+  ];
+
+  assert.equal(selectDisplayMachine(machines, "shuting-macbook-pro", "auto").machineId, "gaofeng-mini");
+});
+
+test("automatic pet display prioritizes waiting live host while fixed mode stays locked", () => {
+  const machines = [
+    machine("gaofeng-mini", "Gaofeng-Mini", "live", "2026-12-10T00:00:18.000Z", {
+      tps: 42_000,
+      activeSessions: 2,
+      petState: "running",
+    }),
+    machine("shuting-macbook-pro", "Shuting的MacBook Pro", "live", "2026-12-10T00:00:10.000Z", {
+      tps: 0,
+      activeSessions: 1,
+      petState: "waiting",
+    }),
+  ];
+
+  assert.equal(selectDisplayMachine(machines, "gaofeng-mini", "auto").machineId, "shuting-macbook-pro");
+  assert.equal(selectDisplayMachine(machines, "gaofeng-mini", "fixed").machineId, "gaofeng-mini");
+});
+
+test("automatic pet display sticks to current idle live host instead of bouncing on heartbeats", () => {
+  const machines = [
+    machine("gaofeng-mini", "Gaofeng-Mini", "live", "2026-12-10T00:00:10.000Z", {
+      tps: 0,
+      activeSessions: 0,
+      petState: "idle",
+    }),
+    machine("shuting-macbook-pro", "Shuting的MacBook Pro", "live", "2026-12-10T00:00:22.000Z", {
+      tps: 0,
+      activeSessions: 0,
+      petState: "idle",
+    }),
+  ];
+
+  assert.equal(selectDisplayMachine(machines, "gaofeng-mini", "auto").machineId, "gaofeng-mini");
+});
+
+test("resolveDisplayMachineSelection preserves pinned machine across transient offline fallback", () => {
+  const mini = machine("gaofeng-mini", "Gaofeng-Mini", "live", "2026-12-10T00:00:18.000Z", {
+    tps: 32_000,
+    activeSessions: 2,
+    petState: "running",
+  });
+  const mbp = machine("shuting-macbook-pro", "Shuting的MacBook Pro", "live", "2026-12-10T00:00:22.000Z", {
+    tps: 0,
+    activeSessions: 0,
+    petState: "idle",
+  });
+
+  const missingPinned = resolveDisplayMachineSelection([mbp], "gaofeng-mini", "fixed");
+  assert.equal(missingPinned.pinnedMissing, true);
+  assert.equal(missingPinned.pinnedMachineId, "gaofeng-mini");
+  assert.equal(missingPinned.machine.machineId, "shuting-macbook-pro");
+
+  const recoveredPinned = resolveDisplayMachineSelection([mbp, mini], "gaofeng-mini", "fixed");
+  assert.equal(recoveredPinned.pinnedMissing, false);
+  assert.equal(recoveredPinned.pinnedMachineId, "gaofeng-mini");
+  assert.equal(recoveredPinned.machine.machineId, "gaofeng-mini");
 });
 
 test("uses only trusted content-addressed sprite URLs and invalidates on pet updates", () => {
@@ -321,6 +398,15 @@ test("locates playback frames from absolute elapsed time and catches up after th
   assert.equal(petFrameAtElapsed(reduced, 600), 0);
 });
 
-function machine(machineId, machineName, status, generatedAt) {
-  return { machineId, machineName, status, generatedAt };
+function machine(machineId, machineName, status, generatedAt, options = {}) {
+  return {
+    machineId,
+    machineName,
+    status,
+    generatedAt,
+    oneMinute: { tps: options.tps ?? 0 },
+    activeSessions: options.activeSessions ?? 0,
+    ...(options.harnesses ? { harnesses: options.harnesses } : {}),
+    ...(options.petState ? { pet: { state: options.petState } } : {}),
+  };
 }
