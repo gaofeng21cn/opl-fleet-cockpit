@@ -972,6 +972,42 @@ final class OPLFleetCockpitTests: XCTestCase {
         XCTAssertEqual(buckets[1].level, 0.5, accuracy: 0.001)
     }
 
+    @MainActor
+    func testPinnedMachineSelectionSurvivesTransientOfflineSnapshot() throws {
+        let suiteName = "OPLFleetCockpitTests.pinned-persistence.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = OPLFleetCockpitStore(defaults: defaults, automaticallyConnect: false)
+        let sourceURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8787"))
+        let fullStatus = DemoFixtures.status()
+        store.applyStatusSnapshot(fullStatus, sourceURL: sourceURL, transport: .sse)
+        store.selectMachine("workstation")
+        XCTAssertEqual(store.selectedMachineID, "workstation")
+        XCTAssertEqual(store.selectedMachine?.machineId, "workstation")
+        XCTAssertEqual(defaults.string(forKey: "opl-fleet-cockpit.selected-machine"), "workstation")
+
+        let encoded = try JSONEncoder().encode(fullStatus)
+        var partialObject = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let machines = try XCTUnwrap(partialObject["machines"] as? [[String: Any]])
+        partialObject["machines"] = machines.filter { ($0["machineId"] as? String) != "workstation" }
+        let partialStatus = try JSONDecoder().decode(
+            AmbientStatus.self,
+            from: JSONSerialization.data(withJSONObject: partialObject)
+        )
+
+        store.applyStatusSnapshot(partialStatus, sourceURL: sourceURL, transport: .sse)
+        XCTAssertEqual(store.selectedMachineID, "workstation")
+        XCTAssertEqual(defaults.string(forKey: "opl-fleet-cockpit.selected-machine"), "workstation")
+        XCTAssertNotNil(store.selectedMachine)
+        XCTAssertNotEqual(store.selectedMachine?.machineId, "workstation")
+
+        store.applyStatusSnapshot(fullStatus, sourceURL: sourceURL, transport: .sse)
+        XCTAssertEqual(store.selectedMachineID, "workstation")
+        XCTAssertEqual(store.selectedMachine?.machineId, "workstation")
+    }
+
     func testDemoFixturesExposeV2OwlXunxunV3DailyHourlyAndMatrixLive() throws {
         let status = DemoFixtures.status()
         let studio = try XCTUnwrap(status.machines.first(where: { $0.machineId == "studio" }))

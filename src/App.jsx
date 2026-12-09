@@ -45,6 +45,7 @@ import {
   petAnimationForState,
   petSpriteGrid,
   petSpriteKey,
+  resolveDisplayMachineSelection,
   resolveDisplayPet,
   resolvePetPuppetPresentation,
   selectDisplayMachine,
@@ -576,12 +577,15 @@ function Dashboard({ statusState, displayConnection }) {
     return displayConnection.embedded ? "host" : "fleet";
   });
   const [selectedMachineId, setSelectedMachineId] = useState(
-    () => localStorage.getItem("ambient-ops-machine-id") || status.machines[0]?.machineId || null,
+    () => safeLocalStorageGet("ambient-ops-machine-id") || status.machines[0]?.machineId || null,
+  );
+  const [pinnedMachineName, setPinnedMachineName] = useState(
+    () => safeLocalStorageGet("ambient-ops-machine-name") || "",
   );
   const [machineFollowMode, setMachineFollowMode] = useState(() => {
-    const storedMode = localStorage.getItem("ambient-ops-machine-mode");
+    const storedMode = safeLocalStorageGet("ambient-ops-machine-mode");
     if (storedMode === "auto" || storedMode === "fixed") return storedMode;
-    return localStorage.getItem("ambient-ops-machine-id") ? "fixed" : "auto";
+    return safeLocalStorageGet("ambient-ops-machine-id") ? "fixed" : "auto";
   });
 
   const [theme, setTheme] = useState(() => normalizeThemeId(localStorage.getItem("cockpit-theme")));
@@ -626,8 +630,21 @@ function Dashboard({ statusState, displayConnection }) {
   const prevWaitingIdRef = useRef(null);
   const prevPeakTpsRef = useRef(0);
   const petTrackersRef = useRef(new Map());
+  const lastAutoMachineIdRef = useRef(null);
 
-  const selectedMachine = selectDisplayMachine(status.machines, selectedMachineId, machineFollowMode);
+  const selectionKey = machineFollowMode === "auto"
+    ? (lastAutoMachineIdRef.current || selectedMachineId)
+    : selectedMachineId;
+  const machineSelection = resolveDisplayMachineSelection(
+    status.machines,
+    selectionKey,
+    machineFollowMode,
+  );
+  const selectedMachine = machineSelection.machine;
+  const pinnedMachineOffline = machineSelection.pinnedMissing;
+  if (machineFollowMode === "auto" && selectedMachine?.machineId) {
+    lastAutoMachineIdRef.current = selectedMachine.machineId;
+  }
   const scopedNetwork = networkForDisplay(status, displayScope, selectedMachine);
   const scopedCodex = codexForDisplay(status, displayScope, selectedMachine);
   const fleet = fleetForStatus(status);
@@ -806,17 +823,16 @@ function Dashboard({ statusState, displayConnection }) {
   }, [displayConnection.embedded, pinnedView]);
 
   useEffect(() => {
-    if (selectedMachineId) localStorage.setItem("ambient-ops-machine-id", selectedMachineId);
+    if (selectedMachineId) {
+      localStorage.setItem("ambient-ops-machine-id", selectedMachineId);
+      const matched = status.machines.find((machine) => machine.machineId === selectedMachineId);
+      if (matched?.machineName) {
+        setPinnedMachineName(matched.machineName);
+        try { localStorage.setItem("ambient-ops-machine-name", matched.machineName); } catch { /* ignore */ }
+      }
+    }
     localStorage.setItem("ambient-ops-machine-mode", machineFollowMode);
-  }, [machineFollowMode, selectedMachineId]);
-
-  useEffect(() => {
-    if (machineFollowMode !== "fixed" || !selectedMachineId || selectedMachine) return;
-    const fallback = selectDisplayMachine(status.machines, null, "auto");
-    if (!fallback) return;
-    setSelectedMachineId(fallback.machineId);
-    setMachineFollowMode("auto");
-  }, [machineFollowMode, selectedMachine, selectedMachineId, status.machines]);
+  }, [machineFollowMode, selectedMachineId, status.machines]);
 
   useEffect(() => {
     localStorage.setItem("ambient-ops-display-scope", displayScope);
@@ -1076,12 +1092,29 @@ function Dashboard({ statusState, displayConnection }) {
     showToast("SCOPE · FLEET");
   }, [showToast]);
   const selectMachine = (machineId) => {
+    const targetMachine = status.machines.find((m) => m.machineId === machineId);
     setSelectedMachineId(machineId);
     setMachineFollowMode("fixed");
+    if (targetMachine?.machineName) {
+      setPinnedMachineName(targetMachine.machineName);
+      try { localStorage.setItem("ambient-ops-machine-name", targetMachine.machineName); } catch { /* ignore */ }
+    }
+    showToast(`PINNED · ${targetMachine?.machineName || machineId}`);
   };
   const changeMachineFollowMode = (nextMode) => {
-    setSelectedMachineId((current) => selectedMachineIdForFollowMode(current, selectedMachine, nextMode));
+    const nextId = selectedMachineIdForFollowMode(selectedMachineId, selectedMachine, nextMode);
+    setSelectedMachineId(nextId);
     setMachineFollowMode(nextMode);
+    if (nextMode === "fixed") {
+      const targetMachine = status.machines.find((m) => m.machineId === nextId) || selectedMachine;
+      if (targetMachine?.machineName) {
+        setPinnedMachineName(targetMachine.machineName);
+        try { localStorage.setItem("ambient-ops-machine-name", targetMachine.machineName); } catch { /* ignore */ }
+      }
+      showToast(`PINNED · ${targetMachine?.machineName || pinnedMachineName || nextId || "HOST"}`);
+    } else {
+      showToast("HOST · AUTO");
+    }
   };
 
   const activeState = machineLoadPresentation(
@@ -1148,6 +1181,9 @@ function Dashboard({ statusState, displayConnection }) {
             fleet={fleet}
             displayScope={displayScope}
             followMode={machineFollowMode}
+            pinnedMachineId={machineSelection.pinnedMachineId}
+            pinnedMachineName={pinnedMachineName}
+            pinnedMachineOffline={pinnedMachineOffline}
             onFollowMode={changeMachineFollowMode}
             onSelect={selectMachine}
             onDrillMachine={(machineId) => drillToHost(machineId)}
@@ -1205,6 +1241,9 @@ function Dashboard({ statusState, displayConnection }) {
             petActs={petActs}
             displayScope={displayScope}
             followMode={machineFollowMode}
+            pinnedMachineId={machineSelection.pinnedMachineId}
+            pinnedMachineName={pinnedMachineName}
+            pinnedMachineOffline={pinnedMachineOffline}
             onFollowMode={changeMachineFollowMode}
             onSelect={selectMachine}
             onSelectHost={(machineId) => drillToHost(machineId)}
@@ -1511,6 +1550,9 @@ function VibeView({
   fleet,
   displayScope,
   followMode,
+  pinnedMachineId,
+  pinnedMachineName,
+  pinnedMachineOffline,
   onFollowMode,
   onSelect,
   onDrillMachine,
@@ -1634,6 +1676,9 @@ function VibeView({
                 machines={machines}
                 selected={target}
                 followMode={followMode}
+                pinnedMachineId={pinnedMachineId}
+                pinnedMachineName={pinnedMachineName}
+                pinnedMachineOffline={pinnedMachineOffline}
                 onFollowMode={onFollowMode}
                 onSelect={onSelect}
                 ariaLabel="Vibe host"
@@ -2322,6 +2367,9 @@ function PetView({
   petActs,
   displayScope,
   followMode,
+  pinnedMachineId,
+  pinnedMachineName,
+  pinnedMachineOffline,
   onFollowMode,
   onSelect,
   onSelectHost,
@@ -2353,6 +2401,9 @@ function PetView({
       petAct={selected ? petActs?.get(selected.machineId) : null}
       timeZone={timeZone}
       followMode={followMode}
+      pinnedMachineId={pinnedMachineId}
+      pinnedMachineName={pinnedMachineName}
+      pinnedMachineOffline={pinnedMachineOffline}
       onFollowMode={onFollowMode}
       onSelect={onSelect}
       theme={theme}
@@ -2688,6 +2739,9 @@ function HostPetView({
   petAct,
   timeZone,
   followMode,
+  pinnedMachineId,
+  pinnedMachineName,
+  pinnedMachineOffline,
   onFollowMode,
   onSelect,
   theme = "obsidian",
@@ -2852,6 +2906,9 @@ function HostPetView({
             machines={machines}
             selected={selected}
             followMode={followMode}
+            pinnedMachineId={pinnedMachineId}
+            pinnedMachineName={pinnedMachineName}
+            pinnedMachineOffline={pinnedMachineOffline}
             onFollowMode={onFollowMode}
             onSelect={onSelect}
           />
@@ -3380,8 +3437,18 @@ function PetTokenStat({ label, value, unit, detail, barPercent = null }) {
   );
 }
 
-function PetMachineControl({ machines, selected, followMode, onFollowMode, onSelect, ariaLabel = "Pet host" }) {
-  if (machines.length <= 1) {
+function PetMachineControl({
+  machines,
+  selected,
+  followMode,
+  pinnedMachineId = null,
+  pinnedMachineName = "",
+  pinnedMachineOffline = false,
+  onFollowMode,
+  onSelect,
+  ariaLabel = "Pet host",
+}) {
+  if (!pinnedMachineOffline && machines.length <= 1) {
     return (
       <div className="pet-machine-label">
         <i className={selected.status} />
@@ -3389,24 +3456,45 @@ function PetMachineControl({ machines, selected, followMode, onFollowMode, onSel
       </div>
     );
   }
-  const auto = followMode === "auto";
+  const pinned = followMode === "fixed";
+  const selectValue = pinnedMachineOffline && pinnedMachineId ? pinnedMachineId : selected.machineId;
+  const offlineLabel = pinnedMachineName || pinnedMachineId;
+  const modeClass = pinned
+    ? (pinnedMachineOffline ? "is-pinned is-offline" : "is-pinned")
+    : "is-auto";
   return (
-    <div className="pet-machine-control">
+    <div className={`pet-machine-control ${modeClass}`}>
       <button
         type="button"
-        className={auto ? "active" : ""}
-        onClick={() => onFollowMode(auto ? "fixed" : "auto")}
-        aria-label={auto ? "Fix selected machine" : "Automatically follow active machine"}
-        title={auto ? "Auto follow" : "Fixed machine"}
+        className={modeClass}
+        aria-pressed={pinned}
+        onClick={() => onFollowMode(pinned ? "auto" : "fixed")}
+        aria-label={pinned ? "Pinned to selected machine; click to auto follow" : "Auto-following active machine; click to pin"}
+        title={pinned ? "Pinned (click for Auto follow)" : "Auto follow (click to Pin current machine)"}
       >
-        {auto ? <Radio size={16} /> : <Pin size={16} />}
+        {pinned ? (
+          <>
+            <Pin size={13} />
+            <span>PIN</span>
+          </>
+        ) : (
+          <>
+            <Radio size={13} />
+            <span>AUTO</span>
+          </>
+        )}
       </button>
       <label>
         <select
           aria-label={ariaLabel}
-          value={selected.machineId}
+          value={selectValue}
           onChange={(event) => onSelect(event.target.value)}
         >
+          {pinnedMachineOffline && pinnedMachineId ? (
+            <option key={pinnedMachineId} value={pinnedMachineId}>
+              {`${offlineLabel} (OFFLINE)`}
+            </option>
+          ) : null}
           {machines.map((machine) => (
             <option key={machine.machineId} value={machine.machineId}>
               {machine.machineName}

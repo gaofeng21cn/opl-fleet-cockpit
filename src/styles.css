@@ -1336,10 +1336,40 @@ div.pet-puppet-shell {
   background: var(--surface-glass);
   overflow: hidden;
 }
-.pet-machine-control button { width: 28px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--muted); }
-.pet-machine-control button.active { color: var(--primary); }
-.pet-machine-control label { position: relative; display: flex; align-items: center; }
+.pet-machine-control.is-pinned { border-color: rgba(56, 216, 145, 0.45); }
+.pet-machine-control.is-pinned.is-offline { border-color: rgba(255, 178, 26, 0.58); }
+.pet-machine-control button {
+  width: auto;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 0 7px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.pet-machine-control button.is-pinned {
+  color: var(--primary);
+  background: rgba(56, 216, 145, 0.14);
+}
+.pet-machine-control button.is-pinned.is-offline {
+  color: var(--warn);
+  background: rgba(255, 178, 26, 0.16);
+}
+.pet-machine-control button.is-auto { color: var(--muted); }
+.pet-machine-control label { position: relative; display: flex; align-items: center; min-width: 0; flex: 1 1 auto; }
 .pet-machine-control select {
+  width: 100%;
+  min-width: 0;
   height: 26px;
   padding: 0 24px 0 8px;
   border: 0;
@@ -1347,9 +1377,14 @@ div.pet-puppet-shell {
   background: transparent;
   color: var(--text);
   font-size: 11px;
-  max-width: 140px;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pet-machine-control label svg { position: absolute; right: 6px; pointer-events: none; color: var(--muted); }
+.pet-host-status .pet-machine-control { flex: 1 1 auto; min-width: 0; }
+.pet-host-status .status-label { flex-shrink: 0; }
 
 .fleet-pet-grid {
   width: 92%;
@@ -1840,10 +1875,10 @@ dialog.geek-hud-dialog::backdrop {
   .pet-token-label small { font-size: 9.5px; }
   .pet-token-value strong { font-size: 20px; }
   .pet-token-value small { font-size: 10px; }
-  .pet-host-status { padding: 0 7px; font-size: 10px; gap: 5px; }
+  .pet-host-status { padding: 0 6px; font-size: 10px; gap: 5px; }
   .pet-machine-control { height: 28px; }
-  .pet-machine-control button { width: 32px; height: 28px; }
-  .pet-machine-control select { height: 28px; max-width: 112px; font-size: 11px; padding: 0 22px 0 8px; }
+  .pet-machine-control button { width: auto; height: 28px; padding: 0 6px; gap: 3px; font-size: 9px; }
+  .pet-machine-control select { height: 28px; max-width: none; font-size: 10.5px; padding: 0 20px 0 6px; }
   .fleet-pet-grid, .fleet-pet-grid.cols-3 { width: 100%; height: 100%; padding: 5px; gap: 5px; }
   .fleet-pet-node { grid-template-columns: 54px minmax(0, 1fr); padding: 4px 6px; gap: 5px; }
   .fleet-pet-node .pet-sprite { width: 54px; }
