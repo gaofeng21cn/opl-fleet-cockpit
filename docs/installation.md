@@ -105,7 +105,7 @@ The helper validates configuration, pulls the pinned image and starts the
 production Compose service with `restart: unless-stopped`. It does not use
 `compose.local-build.yaml`. Inspect failures with the helper's `logs` command.
 
-Install the reviewed [OPL Fleet Agent release](https://github.com/gaofeng21cn/opl-fleet-agent/releases)
+Install a reviewed release from [OPL Fleet Bridge](https://github.com/gaofeng21cn/opl-fleet-bridge)
 on each computer and follow its Gateway pairing flow. Compare the six-digit code
 before approval. Signed devices keep their private keys locally; preserve
 Gateway approvals during host moves. Headless bearer senders use the existing

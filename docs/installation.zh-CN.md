@@ -99,7 +99,7 @@ Docker Desktop 可能转换属主；不要使用 644 权限绕过问题。
 脚本验证配置、拉取固定镜像，并通过生产 Compose 与 `restart: unless-stopped`
 启动服务，不使用 `compose.local-build.yaml`。失败时查看脚本的 `logs` 输出。
 
-各电脑安装经过审查的 [OPL Fleet Agent 发布](https://github.com/gaofeng21cn/opl-fleet-agent/releases)，
+各电脑从 [OPL Fleet Bridge](https://github.com/gaofeng21cn/opl-fleet-bridge) 安装经过审查的发布版本，
 按其 Gateway 配对流程核对六位验证码后批准。签名设备私钥留在本机，宿主搬迁须保留
 Gateway 设备批准。Headless bearer 上报端通过受保护的本机存储使用已有 token，不通过对话传递。
 
