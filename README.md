@@ -98,7 +98,7 @@ metrics and pet state for a trusted LAN. Its Gateway owns telemetry aggregation,
 persistence, discovery and presentation. Fleet registry, policy, admission,
 leases and dispatch remain with OPL Flow, the private Instance and Fleet Controller.
 
-[OPL Fleet Agent](https://github.com/gaofeng21cn/opl-fleet-agent) collects local
+[OPL Fleet Bridge](https://github.com/gaofeng21cn/opl-fleet-bridge) collects local
 aggregates on each computer. Prompts, responses, session identifiers, repository
 paths and credentials are outside the telemetry contract. Desktop senders pair
 once and sign snapshots with per-device keys.
@@ -129,7 +129,7 @@ Choose the entry point matching the surface you are setting up:
 | **Gateway & Browser Cockpit** | `ghcr.io/gaofeng21cn/opl-fleet-cockpit:<version>` (digest recorded in `OPL-Fleet-Cockpit-Gateway-Docker-<version>.txt` on the [Latest Release](https://github.com/gaofeng21cn/opl-fleet-cockpit/releases/latest)) | Follow the [installation guide](docs/installation.md) (Codex-only, SNMPv3, or UniFi API) and [Agent installation boundaries](docs/agent-installation.md) |
 | **Android 5-inch Kiosk** | Signed `Ambient-Ops-Kiosk-<version>.apk` + `.sha256` on the [Latest Release](https://github.com/gaofeng21cn/opl-fleet-cockpit/releases/latest) *(retains the `Ambient-Ops-Kiosk` filename and `cn.gaofeng.ambientops.kiosk` package ID for in-place upgrades)* | Verify `shasum -a 256 -c` and run `adb install -r`; full steps in [Android kiosk](android-kiosk/README.md) |
 | **Native iPhone Companion (iOS 18+)** | Source build (`ios-app/`) / owner TestFlight archive *(GitHub Releases do not carry an `.ipa`)* | Run `cd ios-app && xcodegen generate && open OPLFleetCockpit.xcodeproj`; details in [Native iOS](docs/ios-app.md) |
-| **Monitored Computers (macOS / Windows)** | [OPL Fleet Agent](https://github.com/gaofeng21cn/opl-fleet-agent) | Install on each computer (`brew tap gaofeng21cn/one-person-lab && brew install --cask opl-fleet-agent` on macOS, or Windows Setup `.exe`) |
+| **Monitored Computers (macOS / Windows)** | [OPL Fleet Bridge](https://github.com/gaofeng21cn/opl-fleet-bridge) | Install on each computer (`brew tap gaofeng21cn/one-person-lab && brew install --cask opl-fleet-bridge` on macOS, or Windows Setup `.exe`) |
 
 - [Security](docs/security.md): trusted-LAN, authentication and credential boundaries.
 - [Documentation index](docs/README.md): task-specific references and lifecycle.
