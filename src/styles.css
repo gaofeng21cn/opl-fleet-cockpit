@@ -171,7 +171,7 @@ button {
 .pairing-actions { display: grid; grid-template-columns: 1fr 1.35fr; gap: 12px; margin-top: 24px; }
 .pairing-actions button { height: 42px; border-radius: 6px; font-weight: 640; font-size: 14px; }
 .pairing-secondary { border: 1px solid var(--line); background: transparent; }
-.pairing-primary { border: 1px solid var(--secondary); background: #1467be; color: #fff; }
+.pairing-primary { border: 1px solid #0284c7; background: #0369a1; color: #fff; }
 
 /* App Shell */
 .app-shell {
@@ -2538,3 +2538,10 @@ dialog.geek-hud-dialog::backdrop {
     }
   }
 }
+
+.opl-cockpit-brand { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.opl-cockpit-mark { width: 22px; height: 22px; flex-shrink: 0; }
+.opl-cockpit-parent { font-size: 13.5px; font-weight: 720; letter-spacing: -0.01em; color: var(--text); }
+.opl-cockpit-sep { font-size: 13px; color: var(--muted); opacity: 0.65; }
+.pairing-brand-row { display: inline-flex; align-items: baseline; gap: 6px; margin-bottom: 16px; font-size: 13px; }
+.pairing-brand-product { color: var(--muted); font-weight: 580; }

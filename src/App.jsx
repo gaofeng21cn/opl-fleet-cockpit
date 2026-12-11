@@ -254,6 +254,11 @@ function PairingApproval({ requestId }) {
   return (
     <main className="pairing-shell">
       <section className={`pairing-panel ${finished ? state : ""}`}>
+        <div className="pairing-brand-row">
+          <span className="opl-cockpit-parent">OPL</span>
+          <span className="opl-cockpit-sep">/</span>
+          <span className="pairing-brand-product">Fleet Cockpit</span>
+        </div>
         <div className="pairing-mark" aria-hidden="true">
           {state === "approved" ? <CheckCircle2 /> : state === "rejected" || state === "error" ? <XCircle /> : <ShieldCheck />}
         </div>
@@ -1472,6 +1477,20 @@ function Header({
   return (
     <header className="top-header">
       <div className="header-identity">
+        <span className="opl-cockpit-brand">
+          <svg className="opl-cockpit-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="22" height="22" rx="6" fill="var(--surface)" stroke="var(--line)" />
+            <path d="M5.4 11.4A6.8 6.8 0 0 1 11.2 5.3" stroke="#3b5998" strokeWidth="2.1" strokeLinecap="round" />
+            <path d="M13.6 5.4A6.8 6.8 0 0 1 18.5 10.1" stroke="#10b981" strokeWidth="2.1" strokeLinecap="round" />
+            <path d="M18.3 14.3A6.8 6.8 0 0 1 5.7 14.2" stroke="#38bdf8" strokeWidth="2.1" strokeLinecap="round" />
+            <circle cx="18.7" cy="12.1" r="1.7" fill="#f59e0b" />
+            <rect x="8.3" y="7.8" width="7.4" height="8.6" rx="1.7" fill="var(--bg)" stroke="var(--line)" strokeWidth="0.9" />
+            <rect x="9.6" y="9.3" width="2.6" height="1.8" rx="0.5" fill="#38bdf8" />
+            <path d="M9.6 12.6h4.6M9.6 14.3h3.4" stroke="#10b981" strokeWidth="1.1" strokeLinecap="round" />
+          </svg>
+          <span className="opl-cockpit-parent">OPL</span>
+          <span className="opl-cockpit-sep">/</span>
+        </span>
         <h1>Fleet Cockpit</h1>
         <ScopeSwitch value={displayScope} onChange={onDisplayScope} />
         <span className="header-site-name">{status.site?.name || FLEET_COCKPIT_NAME}</span>
