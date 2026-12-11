@@ -45,6 +45,6 @@
     }
   ],
   "source_check_workflows": [
-    "ci.yml"
+    "docker.yaml"
   ]
 }
