@@ -4,6 +4,10 @@ const MAX_LINE_LENGTH = 480;
 const MAX_EVENTS_PER_INGEST = 128;
 const STALE_RUNNING_MS = 180_000;
 const FINISHED_LINGER_MS = 12_000;
+const TOMBSTONE_TTL_MS = 60_000;
+const MAX_TOMBSTONES = 256;
+
+const TERMINAL_STATUSES = new Set(["completed", "failed", "timed_out", "cancelled"]);
 
 const ANSI_ESCAPE_RE = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 const ANSI_SGR_RE = /\x1b\[([0-9;]*)m/g;
@@ -91,13 +95,52 @@ function toFiniteOrNull(val) {
   return Number.isFinite(n) ? n : null;
 }
 
+function isTerminalPaneState(status, lifecycle) {
+  return TERMINAL_STATUSES.has(status) || lifecycle === "lingering" || lifecycle === "collapsing";
+}
+
+function isStrictlyNewerRun(incomingStartedAt, referenceStartedAt) {
+  if (!incomingStartedAt) return false;
+  if (!referenceStartedAt) return true;
+  const incMs = Date.parse(incomingStartedAt);
+  const refMs = Date.parse(referenceStartedAt);
+  if (Number.isFinite(incMs) && Number.isFinite(refMs)) {
+    return incMs > refMs;
+  }
+  return incomingStartedAt > referenceStartedAt;
+}
+
 export class MatrixLiveStore {
   constructor() {
     this.panes = new Map();
+    this.tombstones = new Map();
   }
 
   get size() {
     return this.panes.size;
+  }
+
+  recordTombstone(key, startedAt, nowMs = Date.now()) {
+    this.tombstones.delete(key);
+    this.tombstones.set(key, {
+      startedAt: startedAt || null,
+      expiresAtMs: nowMs + TOMBSTONE_TTL_MS,
+    });
+    while (this.tombstones.size > MAX_TOMBSTONES) {
+      const oldestKey = this.tombstones.keys().next().value;
+      if (!oldestKey) break;
+      this.tombstones.delete(oldestKey);
+    }
+  }
+
+  getActiveTombstone(key, nowMs = Date.now()) {
+    const tomb = this.tombstones.get(key);
+    if (!tomb) return null;
+    if (nowMs >= tomb.expiresAtMs) {
+      this.tombstones.delete(key);
+      return null;
+    }
+    return tomb;
   }
 
   ingestPayload(machineId, machineName, payload, nowMs = Date.now()) {
@@ -131,7 +174,7 @@ export class MatrixLiveStore {
         }
         accepted += 1;
       } else if (type === "pane_remove") {
-        if (this.applyPaneRemove(safeMachineId, ev.paneId)) {
+        if (this.applyPaneRemove(safeMachineId, ev.paneId, nowMs)) {
           changed = true;
         }
         accepted += 1;
@@ -168,6 +211,7 @@ export class MatrixLiveStore {
     for (const [key, existing] of this.panes.entries()) {
       if (existing.machineId === machineId && !seenKeys.has(key)) {
         this.panes.delete(key);
+        this.recordTombstone(key, existing.startedAt, nowMs);
         changed = true;
       }
     }
@@ -180,9 +224,37 @@ export class MatrixLiveStore {
     const paneId = sanitizeShort(rawPane.paneId, 120);
     if (!paneId) return false;
     const key = `${machineId}::${paneId}`;
-    const existing = this.panes.get(key);
-    const status = normalizeStatus(rawPane.status, existing?.status || "running");
-    const lifecycle = normalizeLifecycle(rawPane.lifecycle, status);
+    let existing = this.panes.get(key);
+    const explicitStartedAt = rawPane.startedAt ? sanitizeShort(rawPane.startedAt, 64) : "";
+
+    if (!existing) {
+      const tomb = this.getActiveTombstone(key, nowMs);
+      if (tomb) {
+        if (isStrictlyNewerRun(explicitStartedAt, tomb.startedAt)) {
+          this.tombstones.delete(key);
+        } else {
+          return false;
+        }
+      }
+    } else if (isTerminalPaneState(existing.status, existing.lifecycle)) {
+      if (isStrictlyNewerRun(explicitStartedAt, existing.startedAt)) {
+        existing = undefined;
+      }
+    }
+
+    let status = normalizeStatus(rawPane.status, existing?.status || "running");
+    let lifecycle = normalizeLifecycle(rawPane.lifecycle, status);
+
+    // Explicit terminal state-machine monotonicity: once terminal for a run, never regress to running/spawning.
+    if (existing && isTerminalPaneState(existing.status, existing.lifecycle)) {
+      if (status === "running") {
+        status = TERMINAL_STATUSES.has(existing.status) ? existing.status : "completed";
+      }
+      if (lifecycle === "running" || lifecycle === "spawning") {
+        lifecycle = existing.lifecycle === "collapsing" ? "collapsing" : "lingering";
+      }
+    }
+
     const rawLines = Array.isArray(rawPane.lines) ? rawPane.lines.slice(-MAX_LINES_PER_PANE) : null;
     const parsedLines = rawLines
       ? rawLines.map((line) => (
@@ -192,7 +264,7 @@ export class MatrixLiveStore {
         ))
       : existing?.lines || [];
 
-    const isFinished = status !== "running" || lifecycle === "lingering" || lifecycle === "collapsing";
+    const isFinished = isTerminalPaneState(status, lifecycle);
     const lingerRemain = toFiniteOrNull(rawPane.lingerRemainingMs);
     const expiresAtMs = isFinished
       ? (existing?.expiresAtMs ?? (nowMs + (lingerRemain !== null ? Math.max(1500, Math.min(FINISHED_LINGER_MS, lingerRemain)) : FINISHED_LINGER_MS)))
@@ -211,7 +283,7 @@ export class MatrixLiveStore {
       commandSummary: sanitizeShort(rawPane.commandSummary, 160, existing?.commandSummary || "task"),
       lifecycle,
       status,
-      startedAt: sanitizeShort(rawPane.startedAt, 64, existing?.startedAt || new Date(nowMs).toISOString()),
+      startedAt: explicitStartedAt || existing?.startedAt || new Date(nowMs).toISOString(),
       finishedAt: rawPane.finishedAt ? sanitizeShort(rawPane.finishedAt, 64) : (existing?.finishedAt ?? null),
       exitCode: rawPane.exitCode !== undefined && rawPane.exitCode !== null ? toFiniteOrNull(rawPane.exitCode) : (existing?.exitCode ?? null),
       durationMs: rawPane.durationMs !== undefined && rawPane.durationMs !== null ? toFiniteOrNull(rawPane.durationMs) : (existing?.durationMs ?? null),
@@ -244,6 +316,9 @@ export class MatrixLiveStore {
     const key = `${machineId}::${paneId}`;
     let pane = this.panes.get(key);
     if (!pane) {
+      if (this.getActiveTombstone(key, nowMs)) {
+        return false;
+      }
       pane = {
         key,
         machineId,
@@ -272,6 +347,9 @@ export class MatrixLiveStore {
       };
       this.panes.set(key, pane);
       this.evictOverflowIfNeeded();
+    } else if (isTerminalPaneState(pane.status, pane.lifecycle)) {
+      // Terminal panes are sealed against late out-of-order stream chunks.
+      return false;
     }
 
     if (pane.lifecycle === "spawning") {
@@ -309,10 +387,13 @@ export class MatrixLiveStore {
     return true;
   }
 
-  applyPaneRemove(machineId, rawPaneId) {
+  applyPaneRemove(machineId, rawPaneId, nowMs = Date.now()) {
     const paneId = sanitizeShort(rawPaneId, 120);
     if (!paneId) return false;
-    return this.panes.delete(`${machineId}::${paneId}`);
+    const key = `${machineId}::${paneId}`;
+    const existing = this.panes.get(key);
+    this.recordTombstone(key, existing?.startedAt ?? null, nowMs);
+    return this.panes.delete(key);
   }
 
   evictOverflowIfNeeded() {
@@ -331,12 +412,18 @@ export class MatrixLiveStore {
   }
 
   prune(nowMs = Date.now()) {
+    for (const [key, tomb] of this.tombstones.entries()) {
+      if (nowMs >= tomb.expiresAtMs) {
+        this.tombstones.delete(key);
+      }
+    }
     let removed = false;
     for (const [key, pane] of this.panes.entries()) {
       const expired = pane.expiresAtMs !== null && nowMs >= pane.expiresAtMs;
       const staleRunning = pane.status === "running" && nowMs - pane.updatedAtMs > STALE_RUNNING_MS;
       if (expired || staleRunning) {
         this.panes.delete(key);
+        this.recordTombstone(key, pane.startedAt, nowMs);
         removed = true;
       }
     }

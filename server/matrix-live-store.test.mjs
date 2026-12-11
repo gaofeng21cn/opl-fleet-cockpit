@@ -149,6 +149,116 @@ test("MatrixLiveStore handles pane_upsert, CR progress overwrite, snapshot recon
   );
 });
 
+test("MatrixLiveStore enforces terminal monotonicity, blocks late zombie chunks via tombstones, and admits strictly newer runs", () => {
+  const store = new MatrixLiveStore();
+  const t0 = 2_000_000;
+
+  store.ingestPayload("mac-studio", "Mac Studio", {
+    events: [
+      {
+        type: "pane_upsert",
+        pane: {
+          paneId: "job-42",
+          commandSummary: "pytest -q",
+          status: "running",
+          lifecycle: "running",
+          startedAt: "2026-12-11T01:00:00.000Z",
+        },
+      },
+      {
+        type: "pane_chunk",
+        paneId: "job-42",
+        stream: "stdout",
+        chunk: "12 passed\n",
+      },
+      {
+        type: "pane_upsert",
+        pane: {
+          paneId: "job-42",
+          status: "completed",
+          lifecycle: "lingering",
+          exitCode: 0,
+          lingerRemainingMs: 2000,
+        },
+      },
+    ],
+  }, t0);
+
+  // 1) Late chunk on lingering terminal pane is rejected
+  const lateDuringLinger = store.ingestPayload("mac-studio", "Mac Studio", {
+    events: [{ type: "pane_chunk", paneId: "job-42", stream: "stdout", chunk: "late out-of-order line\n" }],
+  }, t0 + 500);
+  assert.equal(lateDuringLinger.changed, false);
+  let snap = store.snapshot(t0 + 500);
+  assert.equal(snap.panes.length, 1);
+  assert.equal(snap.panes[0].status, "completed");
+  assert.deepEqual(snap.panes[0].lines.map((l) => l.text), ["12 passed"]);
+
+  // 2) Out-of-order running upsert for same startedAt cannot regress terminal status
+  store.ingestPayload("mac-studio", "Mac Studio", {
+    events: [
+      {
+        type: "pane_upsert",
+        pane: {
+          paneId: "job-42",
+          status: "running",
+          lifecycle: "running",
+          startedAt: "2026-12-11T01:00:00.000Z",
+        },
+      },
+    ],
+  }, t0 + 800);
+  snap = store.snapshot(t0 + 800);
+  assert.equal(snap.panes[0].status, "completed");
+  assert.equal(snap.panes[0].lifecycle, "lingering");
+
+  // 3) After linger expiry prunes the pane, active tombstone blocks late chunk & stale upsert resurrection
+  snap = store.snapshot(t0 + 2500);
+  assert.equal(snap.panes.length, 0);
+
+  const zombieChunk = store.ingestPayload("mac-studio", "Mac Studio", {
+    events: [{ type: "pane_chunk", paneId: "job-42", stream: "stderr", chunk: "zombie trailing stderr\n" }],
+  }, t0 + 3000);
+  assert.equal(zombieChunk.changed, false);
+  assert.equal(store.snapshot(t0 + 3000).panes.length, 0);
+
+  const staleUpsert = store.ingestPayload("mac-studio", "Mac Studio", {
+    events: [
+      {
+        type: "pane_upsert",
+        pane: {
+          paneId: "job-42",
+          status: "running",
+          startedAt: "2026-12-11T01:00:00.000Z",
+        },
+      },
+    ],
+  }, t0 + 3500);
+  assert.equal(staleUpsert.changed, false);
+  assert.equal(store.snapshot(t0 + 3500).panes.length, 0);
+
+  // 4) Explicitly newer startedAt clears tombstone and launches fresh running pane
+  const newerRun = store.ingestPayload("mac-studio", "Mac Studio", {
+    events: [
+      {
+        type: "pane_upsert",
+        pane: {
+          paneId: "job-42",
+          commandSummary: "pytest -q (rerun)",
+          status: "running",
+          lifecycle: "running",
+          startedAt: "2026-12-11T01:05:00.000Z",
+        },
+      },
+    ],
+  }, t0 + 4000);
+  assert.equal(newerRun.changed, true);
+  snap = store.snapshot(t0 + 4000);
+  assert.equal(snap.panes.length, 1);
+  assert.equal(snap.panes[0].status, "running");
+  assert.equal(snap.panes[0].commandSummary, "pytest -q (rerun)");
+});
+
 async function startTestServer(extraEnv = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), "cockpit-matrix-srv-"));
   const distDir = join(dataDir, "dist");
