@@ -45,6 +45,7 @@ import {
 import { MatrixLiveStore } from "./matrix-live-store.mjs";
 import {
   computeSourcePollDelayMs,
+  createSourcePollScheduler,
   shouldSendSseHeartbeat,
   writeSseClients,
 } from "./sse-helpers.mjs";
@@ -313,7 +314,6 @@ sseHeartbeatTimer.unref();
 
 let polling = false;
 let shuttingDown = false;
-let sourceTimer = null;
 let consecutiveSourceErrors = 0;
 
 async function updateSources() {
@@ -363,31 +363,17 @@ const sourceIntervalMs = pollUnifiSnmp
   ? Math.max(200, config.unifiPollMs)
   : Math.max(1000, config.unifiPollMs);
 
-function nextSourcePollDelayMs() {
-  return computeSourcePollDelayMs({
-    baseIntervalMs: sourceIntervalMs,
-    clientCount: sseClients.size,
-    consecutiveErrors,
-  });
-}
-
-function scheduleSourcePoll(delayMs = nextSourcePollDelayMs()) {
-  if (shuttingDown || sourceTimer) return;
-  sourceTimer = setTimeout(runSourcePoll, Math.max(0, delayMs));
-  sourceTimer.unref();
-}
-
-function runSourcePoll() {
-  sourceTimer = null;
-  updateSources()
-    .catch((error) => {
-      console.error("Unexpected source poll error:", error);
-    })
-    .finally(() => {
-      scheduleSourcePoll();
-    });
-}
-runSourcePoll();
+const sourcePollScheduler = createSourcePollScheduler({
+  baseIntervalMs: sourceIntervalMs,
+  getClientCount: () => sseClients.size,
+  getConsecutiveErrors: () => consecutiveSourceErrors,
+  isShuttingDown: () => shuttingDown,
+  poll: () => updateSources(),
+  onError: (error) => {
+    console.error("Unexpected source poll error:", error);
+  },
+});
+sourcePollScheduler.run();
 
 function schedulePruneStaleMachines() {
   pruneStaleMachines().catch((error) => {
@@ -491,10 +477,8 @@ const server = createServer(async (request, response) => {
       response.write(`event: status\ndata: ${publicStatusJson()}\n\n`);
       response.write(`event: matrix\ndata: ${matrixLiveJson()}\n\n`);
       lastSseActivityAt = Date.now();
-      if (sseClients.size === 1 && !polling && sourceTimer) {
-        clearTimeout(sourceTimer);
-        sourceTimer = null;
-        scheduleSourcePoll(0);
+      if (sseClients.size === 1 && !polling && sourcePollScheduler.hasPendingTimer) {
+        sourcePollScheduler.wakeImmediate();
       }
       return;
     }
@@ -734,7 +718,7 @@ async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`Received ${signal}, shutting down`);
-  if (sourceTimer) clearTimeout(sourceTimer);
+  sourcePollScheduler.cancel();
   if (sseBroadcastTimer) clearTimeout(sseBroadcastTimer);
   if (sseMatrixTimer) clearTimeout(sseMatrixTimer);
   clearInterval(sseHeartbeatTimer);
