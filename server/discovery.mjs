@@ -5,6 +5,7 @@ import { Bonjour } from "bonjour-service";
 
 export const DISCOVERY_SERVICE_TYPE = "ambient-ops";
 export const DISCOVERY_PROTOCOL_VERSION = "1";
+export const DEFAULT_REANNOUNCE_INTERVAL_MS = 60_000;
 
 export async function resolveInstanceId(dataDir, configuredId = "") {
   const explicit = normalizeInstanceId(configuredId);
@@ -40,11 +41,26 @@ export function createDiscoveryPublisher({
   bonjour = null,
   onError = defaultDiscoveryErrorHandler,
   stopTimeoutMs = 2000,
+  reannounceIntervalMs = DEFAULT_REANNOUNCE_INTERVAL_MS,
 }) {
   let service = null;
   let client = bonjour;
-  let mdnsErrorAttached = false;
+  let mdnsListeners = null;
+  let reannounceTimer = null;
   const handleError = typeof onError === "function" ? onError : defaultDiscoveryErrorHandler;
+
+  function detachAuxiliaryHandlers() {
+    if (reannounceTimer) {
+      clearInterval(reannounceTimer);
+      reannounceTimer = null;
+    }
+    if (mdnsListeners) {
+      const { mdns, onMdnsError, onUnicastQuery } = mdnsListeners;
+      mdns.removeListener?.("error", onMdnsError);
+      mdns.removeListener?.("query", onUnicastQuery);
+      mdnsListeners = null;
+    }
+  }
 
   return {
     start() {
@@ -59,11 +75,6 @@ export function createDiscoveryPublisher({
             : {},
           handleError,
         );
-      }
-      const mdns = client?.server?.mdns;
-      if (!mdnsErrorAttached && typeof mdns?.on === "function") {
-        mdns.on("error", handleError);
-        mdnsErrorAttached = true;
       }
       service = client.publish({
         name: String(name || "Ambient Ops").slice(0, 63),
@@ -84,8 +95,43 @@ export function createDiscoveryPublisher({
       if (discoveryAddress) {
         restrictDiscoveryRecords(service, discoveryAddress);
       }
+
+      const mdns = client?.server?.mdns;
+      if (mdns && !mdnsListeners && typeof mdns.on === "function") {
+        const onMdnsError = (err) => handleError(err);
+        const onUnicastQuery = (query, rinfo) => {
+          respondUnicastToSolicitedQuery({
+            mdns,
+            service,
+            query,
+            rinfo,
+            onError: handleError,
+          });
+        };
+        mdns.on("error", onMdnsError);
+        mdns.on("query", onUnicastQuery);
+        mdnsListeners = { mdns, onMdnsError, onUnicastQuery };
+      }
+
+      const interval = Number(reannounceIntervalMs);
+      if (mdns && typeof mdns.respond === "function" && Number.isFinite(interval) && interval > 0) {
+        reannounceTimer = setInterval(() => {
+          if (!service || service.destroyed || typeof service.records !== "function") return;
+          const records = service.records();
+          if (!Array.isArray(records) || records.length === 0) return;
+          try {
+            mdns.respond(records, (err) => {
+              if (err) handleError(err);
+            });
+          } catch (error) {
+            handleError(error);
+          }
+        }, interval);
+        reannounceTimer.unref?.();
+      }
     },
     async stop() {
+      detachAuxiliaryHandlers();
       try {
         service?.stop?.();
       } catch (error) {
@@ -95,7 +141,6 @@ export function createDiscoveryPublisher({
       if (!client) return;
       const activeClient = client;
       client = null;
-      mdnsErrorAttached = false;
       try {
         await new Promise((resolve) => {
           let settled = false;
@@ -122,6 +167,107 @@ export function createDiscoveryPublisher({
       }
     },
   };
+}
+
+export function respondUnicastToSolicitedQuery({
+  mdns,
+  service,
+  query,
+  rinfo,
+  onError = defaultDiscoveryErrorHandler,
+}) {
+  if (!mdns || typeof mdns.respond !== "function") return false;
+  if (!service || typeof service.records !== "function") return false;
+  if (!rinfo || !rinfo.address || !Number.isInteger(rinfo.port) || rinfo.port <= 0) return false;
+  const questions = Array.isArray(query?.questions) ? query.questions : [];
+  if (questions.length === 0) return false;
+
+  const isLegacyUnicast = rinfo.port !== 5353;
+  const relevantQuestions = isLegacyUnicast
+    ? questions
+    : questions.filter((question) => question?.qu === true);
+  if (relevantQuestions.length === 0) return false;
+
+  const allRecords = service.records();
+  if (!Array.isArray(allRecords) || allRecords.length === 0) return false;
+
+  const answers = [];
+  const additionals = [];
+  const seenAnswers = new Set();
+  const seenAdditionals = new Set();
+
+  const recordKey = (record) =>
+    `${record.type}:${canonicalDnsName(record.name)}:${typeof record.data === "string" ? record.data : JSON.stringify(record.data)}`;
+  const adjustTtl = (record) =>
+    isLegacyUnicast
+      ? { ...record, ttl: Math.min(Number(record.ttl) || 120, 10) }
+      : record;
+
+  for (const question of relevantQuestions) {
+    const qName = canonicalDnsName(question?.name);
+    const qType = String(question?.type || "").toUpperCase();
+    if (!qName || !qType) continue;
+
+    for (const record of allRecords) {
+      if (canonicalDnsName(record.name) !== qName) continue;
+      if (qType !== "ANY" && String(record.type).toUpperCase() !== qType) continue;
+      const key = recordKey(record);
+      if (!seenAnswers.has(key)) {
+        seenAnswers.add(key);
+        answers.push(adjustTtl(record));
+      }
+    }
+  }
+
+  if (answers.length === 0) return false;
+
+  const pushAdditional = (record) => {
+    const key = recordKey(record);
+    if (seenAnswers.has(key) || seenAdditionals.has(key)) return;
+    seenAdditionals.add(key);
+    additionals.push(adjustTtl(record));
+  };
+
+  for (const answer of answers) {
+    if (answer.type === "PTR" && typeof answer.data === "string") {
+      const targetFqdn = canonicalDnsName(answer.data);
+      for (const rec of allRecords) {
+        if ((rec.type === "SRV" || rec.type === "TXT") && canonicalDnsName(rec.name) === targetFqdn) {
+          pushAdditional(rec);
+        }
+      }
+    }
+  }
+
+  for (const srv of [...answers, ...additionals]) {
+    if (srv.type === "SRV" && srv.data?.target) {
+      const hostTarget = canonicalDnsName(srv.data.target);
+      for (const rec of allRecords) {
+        if ((rec.type === "A" || rec.type === "AAAA") && canonicalDnsName(rec.name) === hostTarget) {
+          pushAdditional(rec);
+        }
+      }
+    }
+  }
+
+  try {
+    const packet = {
+      id: isLegacyUnicast && Number.isInteger(query?.id) ? query.id : 0,
+      answers,
+      additionals,
+    };
+    mdns.respond(packet, rinfo, (err) => {
+      if (err) onError(err);
+    });
+    return true;
+  } catch (error) {
+    onError(error);
+    return false;
+  }
+}
+
+function canonicalDnsName(value) {
+  return String(value || "").trim().replace(/\.+$/, "").toLowerCase();
 }
 
 function defaultDiscoveryErrorHandler(error) {
