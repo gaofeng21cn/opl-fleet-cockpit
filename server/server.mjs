@@ -17,6 +17,7 @@ import { pollUnifi } from "./unifi.mjs";
 import { createUnifiSnmpPoller } from "./unifi-snmp.mjs";
 import { updateDemo } from "./demo.mjs";
 import { HomeAssistantBridge } from "./home-assistant.mjs";
+import { formatListenOrigin, listenHttpServer } from "./listen-host.mjs";
 import { renderPrometheus } from "./prometheus.mjs";
 import { createDiscoveryPublisher, resolveInstanceId } from "./discovery.mjs";
 import {
@@ -691,9 +692,6 @@ const server = createServer(async (request, response) => {
 server.requestTimeout = 30_000;
 server.headersTimeout = 10_000;
 server.keepAliveTimeout = 15_000;
-server.on("error", (error) => {
-  console.error("HTTP server error:", error);
-});
 
 const discovery = createDiscoveryPublisher({
   enabled: config.discoveryEnabled,
@@ -705,14 +703,20 @@ const discovery = createDiscoveryPublisher({
   pairingEnabled: config.pairingEnabled,
   version: packageMetadata.version,
 });
-server.listen(config.port, "0.0.0.0", () => {
-  console.log(`Ambient Ops listening on http://0.0.0.0:${config.port}`);
-  console.log(`Mode: ${config.demo ? "demo" : "live"}`);
-  discovery.start();
-  if (config.discoveryEnabled) {
-    console.log(`Discovery: ${instanceId}._ambient-ops._tcp.local`);
-  }
+
+const boundAddress = await listenHttpServer(server, {
+  port: config.port,
+  host: process.env.HOST || "",
 });
+server.on("error", (error) => {
+  console.error("HTTP server error:", error);
+});
+console.log(`Ambient Ops listening on ${formatListenOrigin(boundAddress.host, boundAddress.port)}`);
+console.log(`Mode: ${config.demo ? "demo" : "live"}`);
+discovery.start();
+if (config.discoveryEnabled) {
+  console.log(`Discovery: ${instanceId}._ambient-ops._tcp.local`);
+}
 
 async function shutdown(signal) {
   if (shuttingDown) return;
