@@ -315,7 +315,7 @@ function isKioskUserAgent() {
 
 function useStatus(statusEndpoint = "/api/v1/status") {
   const cached = useMemo(() => {
-    try { return JSON.parse(localStorage.getItem("home-status-last") || "null"); } catch { return null; }
+    try { return JSON.parse(safeLocalStorageGet(STORAGE_KEYS.LAST_STATUS) || "null"); } catch { return null; }
   }, []);
   const [status, setStatus] = useState(cached || EMPTY_STATUS);
   const [connection, setConnection] = useState(cached ? "stale" : "loading");
@@ -334,7 +334,7 @@ function useStatus(statusEndpoint = "/api/v1/status") {
     cacheDirtyRef.current = false;
     lastCachePersistAt.current = Date.now();
     try {
-      localStorage.setItem("home-status-last", JSON.stringify(latestStatusRef.current));
+      safeLocalStorageSet(STORAGE_KEYS.LAST_STATUS, JSON.stringify(latestStatusRef.current));
     } catch { /* ignore storage quota */ }
   }, []);
 
@@ -577,38 +577,38 @@ function Dashboard({ statusState, displayConnection }) {
   const [pinnedView, setPinnedView] = useState(() => initialView(displayConnection));
   const [view, setView] = useState(pinnedView);
   const [displayScope, setDisplayScope] = useState(() => {
-    const stored = localStorage.getItem("ambient-ops-display-scope");
+    const stored = safeLocalStorageGet(STORAGE_KEYS.DISPLAY_SCOPE);
     if (stored === "fleet" || stored === "host") return stored;
     return displayConnection.embedded ? "host" : "fleet";
   });
   const [selectedMachineId, setSelectedMachineId] = useState(
-    () => safeLocalStorageGet("ambient-ops-machine-id") || status.machines[0]?.machineId || null,
+    () => safeLocalStorageGet(STORAGE_KEYS.MACHINE_ID) || status.machines[0]?.machineId || null,
   );
   const [pinnedMachineName, setPinnedMachineName] = useState(
-    () => safeLocalStorageGet("ambient-ops-machine-name") || "",
+    () => safeLocalStorageGet(STORAGE_KEYS.MACHINE_NAME) || "",
   );
   const [machineFollowMode, setMachineFollowMode] = useState(() => {
-    const storedMode = safeLocalStorageGet("ambient-ops-machine-mode");
+    const storedMode = safeLocalStorageGet(STORAGE_KEYS.MACHINE_MODE);
     if (storedMode === "auto" || storedMode === "fixed") return storedMode;
-    return safeLocalStorageGet("ambient-ops-machine-id") ? "fixed" : "auto";
+    return safeLocalStorageGet(STORAGE_KEYS.MACHINE_ID) ? "fixed" : "auto";
   });
 
-  const [theme, setTheme] = useState(() => normalizeThemeId(localStorage.getItem("cockpit-theme")));
+  const [theme, setTheme] = useState(() => normalizeThemeId(safeLocalStorageGet(STORAGE_KEYS.THEME)));
   const [vibeSkin, setVibeSkin] = useState(() => normalizeVibeSkin(
-    localStorage.getItem("cockpit-vibe-skin"),
-    normalizeThemeId(localStorage.getItem("cockpit-theme")),
+    safeLocalStorageGet(STORAGE_KEYS.VIBE_SKIN),
+    normalizeThemeId(safeLocalStorageGet(STORAGE_KEYS.THEME)),
   ));
   const [immersive, setImmersive] = useState(() => {
-    const saved = localStorage.getItem("cockpit-immersive");
+    const saved = safeLocalStorageGet(STORAGE_KEYS.IMMERSIVE);
     if (saved === "1") return true;
     if (saved === "0") return false;
     return isKioskUa || isCompactDesk;
   });
   const [autoDirector, setAutoDirector] = useState(
-    () => resolveDefaultAutoStandby(safeLocalStorageGet("cockpit-auto-standby")),
+    () => resolveDefaultAutoStandby(safeLocalStorageGet(STORAGE_KEYS.AUTO_STANDBY)),
   );
-  const [showcaseCycle, setShowcaseCycle] = useState(() => localStorage.getItem("cockpit-showcase-cycle") === "1");
-  const [liveCliEnabled, setLiveCliEnabled] = useState(() => localStorage.getItem("cockpit-matrix-live-cli") !== "0");
+  const [showcaseCycle, setShowcaseCycle] = useState(() => safeLocalStorageGet(STORAGE_KEYS.SHOWCASE_CYCLE) === "1");
+  const [liveCliEnabled, setLiveCliEnabled] = useState(() => safeLocalStorageGet(STORAGE_KEYS.MATRIX_LIVE_CLI) !== "0");
   const [motionPaused, setMotionPaused] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [capsuleOpen, setCapsuleOpen] = useState(false);
@@ -770,31 +770,31 @@ function Dashboard({ statusState, displayConnection }) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("cockpit-theme", theme);
+    safeLocalStorageSet(STORAGE_KEYS.THEME, theme);
   }, [theme]);
 
   useEffect(() => {
-    localStorage.setItem("cockpit-vibe-skin", vibeSkin);
+    safeLocalStorageSet(STORAGE_KEYS.VIBE_SKIN, vibeSkin);
   }, [vibeSkin]);
 
   useEffect(() => {
-    localStorage.setItem("cockpit-immersive", immersive ? "1" : "0");
+    safeLocalStorageSet(STORAGE_KEYS.IMMERSIVE, immersive ? "1" : "0");
   }, [immersive]);
 
   useEffect(() => {
-    try { localStorage.setItem("cockpit-pinned-view", pinnedView); } catch { /* ignore */ }
+    safeLocalStorageSet(STORAGE_KEYS.PINNED_VIEW, pinnedView);
   }, [pinnedView]);
 
   useEffect(() => {
-    try { localStorage.setItem("cockpit-auto-standby", autoDirector ? "1" : "0"); } catch { /* ignore */ }
+    safeLocalStorageSet(STORAGE_KEYS.AUTO_STANDBY, autoDirector ? "1" : "0");
   }, [autoDirector]);
 
   useEffect(() => {
-    localStorage.setItem("cockpit-showcase-cycle", showcaseCycle ? "1" : "0");
+    safeLocalStorageSet(STORAGE_KEYS.SHOWCASE_CYCLE, showcaseCycle ? "1" : "0");
   }, [showcaseCycle]);
 
   useEffect(() => {
-    localStorage.setItem("cockpit-matrix-live-cli", liveCliEnabled ? "1" : "0");
+    safeLocalStorageSet(STORAGE_KEYS.MATRIX_LIVE_CLI, liveCliEnabled ? "1" : "0");
   }, [liveCliEnabled]);
 
   const toggleAutoDirector = useCallback((forcedValue) => {
@@ -829,18 +829,18 @@ function Dashboard({ statusState, displayConnection }) {
 
   useEffect(() => {
     if (selectedMachineId) {
-      localStorage.setItem("ambient-ops-machine-id", selectedMachineId);
+      safeLocalStorageSet(STORAGE_KEYS.MACHINE_ID, selectedMachineId);
       const matched = status.machines.find((machine) => machine.machineId === selectedMachineId);
       if (matched?.machineName) {
         setPinnedMachineName(matched.machineName);
-        try { localStorage.setItem("ambient-ops-machine-name", matched.machineName); } catch { /* ignore */ }
+        safeLocalStorageSet(STORAGE_KEYS.MACHINE_NAME, matched.machineName);
       }
     }
-    localStorage.setItem("ambient-ops-machine-mode", machineFollowMode);
+    safeLocalStorageSet(STORAGE_KEYS.MACHINE_MODE, machineFollowMode);
   }, [machineFollowMode, selectedMachineId, status.machines]);
 
   useEffect(() => {
-    localStorage.setItem("ambient-ops-display-scope", displayScope);
+    safeLocalStorageSet(STORAGE_KEYS.DISPLAY_SCOPE, displayScope);
   }, [displayScope]);
 
   // Optional Auto-Standby (borrow-and-return Chrono on prolonged silence) & independent Kiosk circadian brightness
@@ -1102,7 +1102,7 @@ function Dashboard({ statusState, displayConnection }) {
     setMachineFollowMode("fixed");
     if (targetMachine?.machineName) {
       setPinnedMachineName(targetMachine.machineName);
-      try { localStorage.setItem("ambient-ops-machine-name", targetMachine.machineName); } catch { /* ignore */ }
+      safeLocalStorageSet(STORAGE_KEYS.MACHINE_NAME, targetMachine.machineName);
     }
     showToast(`PINNED · ${targetMachine?.machineName || machineId}`);
   };
@@ -1114,7 +1114,7 @@ function Dashboard({ statusState, displayConnection }) {
       const targetMachine = status.machines.find((m) => m.machineId === nextId) || selectedMachine;
       if (targetMachine?.machineName) {
         setPinnedMachineName(targetMachine.machineName);
-        try { localStorage.setItem("ambient-ops-machine-name", targetMachine.machineName); } catch { /* ignore */ }
+        safeLocalStorageSet(STORAGE_KEYS.MACHINE_NAME, targetMachine.machineName);
       }
       showToast(`PINNED · ${targetMachine?.machineName || pinnedMachineName || nextId || "HOST"}`);
     } else {
@@ -1366,6 +1366,21 @@ function Dashboard({ statusState, displayConnection }) {
   );
 }
 
+const STORAGE_KEYS = {
+  LAST_STATUS: "home-status-last",
+  DISPLAY_SCOPE: "ambient-ops-display-scope",
+  MACHINE_ID: "ambient-ops-machine-id",
+  MACHINE_NAME: "ambient-ops-machine-name",
+  MACHINE_MODE: "ambient-ops-machine-mode",
+  THEME: "cockpit-theme",
+  VIBE_SKIN: "cockpit-vibe-skin",
+  IMMERSIVE: "cockpit-immersive",
+  PINNED_VIEW: "cockpit-pinned-view",
+  AUTO_STANDBY: "cockpit-auto-standby",
+  SHOWCASE_CYCLE: "cockpit-showcase-cycle",
+  MATRIX_LIVE_CLI: "cockpit-matrix-live-cli",
+};
+
 function safeLocalStorageGet(key) {
   try {
     return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
@@ -1374,11 +1389,19 @@ function safeLocalStorageGet(key) {
   }
 }
 
+function safeLocalStorageSet(key, value) {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(key, value);
+  } catch {
+    /* ignore storage quota / privacy errors */
+  }
+}
+
 function initialView(displayConnection = DISPLAY_CONNECTION) {
   return resolveInitialView({
     requestedView: displayConnection.requestedView,
     pathname: location.pathname,
-    savedView: safeLocalStorageGet("cockpit-pinned-view"),
+    savedView: safeLocalStorageGet(STORAGE_KEYS.PINNED_VIEW),
     fallback: "vibe",
   });
 }
