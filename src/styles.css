@@ -1,17 +1,29 @@
 :root {
   color-scheme: dark;
-  --font-sans: Inter, "SF Pro Display", "Segoe UI", "Noto Sans SC", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "SFMono-Regular", "Cascadia Mono", ui-monospace, Menlo, Consolas, monospace;
+  --opl-font-sans: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  --opl-font-mono: "JetBrains Mono", "SFMono-Regular", "Cascadia Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-sans: var(--opl-font-sans);
+  --font-mono: var(--opl-font-mono);
   font-family: var(--font-sans);
 
-  --bg: #05090e;
-  --surface: #0b1118;
-  --surface-raised: #111923;
-  --surface-glass: rgba(11, 17, 24, 0.82);
-  --line: rgba(148, 173, 196, 0.16);
-  --line-soft: rgba(148, 173, 196, 0.09);
-  --text: #eef3f8;
-  --muted: #95a8ba;
+  --opl-bg-canvas: #05090e;
+  --opl-bg-surface: #0b1118;
+  --opl-bg-elevated: #111923;
+  --opl-bg-glass: rgba(11, 17, 24, 0.82);
+  --opl-border: rgba(148, 173, 196, 0.16);
+  --opl-border-subtle: rgba(148, 173, 196, 0.09);
+  --opl-ink-primary: #eef3f8;
+  --opl-ink-muted: #95a8ba;
+  --opl-accent: #38bdf8;
+
+  --bg: var(--opl-bg-canvas);
+  --surface: var(--opl-bg-surface);
+  --surface-raised: var(--opl-bg-elevated);
+  --surface-glass: var(--opl-bg-glass);
+  --line: var(--opl-border);
+  --line-soft: var(--opl-border-subtle);
+  --text: var(--opl-ink-primary);
+  --muted: var(--opl-ink-muted);
 
   --primary: #38d891;
   --secondary: #38bdf8;
@@ -79,6 +91,36 @@
   --chrono-glow: rgba(255, 255, 255, 0.06);
   --chrono-active-border: rgba(255, 255, 255, 0.34);
   --chrono-current-shadow: rgba(255, 255, 255, 0.42);
+}
+
+:root[data-surface="porcelain"] {
+  color-scheme: light;
+  --opl-bg-canvas: #f8f9fb;
+  --opl-bg-surface: #ffffff;
+  --opl-bg-elevated: #f1f4f9;
+  --opl-bg-glass: rgba(255, 255, 255, 0.84);
+  --opl-border: rgba(15, 23, 42, 0.12);
+  --opl-border-subtle: rgba(15, 23, 42, 0.06);
+  --opl-ink-primary: #111827;
+  --opl-ink-muted: #526071;
+  --opl-accent: #3b5998;
+
+  --bg: var(--opl-bg-canvas);
+  --surface: var(--opl-bg-surface);
+  --surface-raised: var(--opl-bg-elevated);
+  --surface-glass: var(--opl-bg-glass);
+  --line: var(--opl-border);
+  --line-soft: var(--opl-border-subtle);
+  --text: var(--opl-ink-primary);
+  --muted: var(--opl-ink-muted);
+  --primary: #059669;
+  --secondary: #3b5998;
+  --accent: #7c3aed;
+  --warn: #d97706;
+  --danger: #dc2626;
+  --chrono-glow: rgba(59, 89, 152, 0.1);
+  --chrono-active-border: rgba(5, 150, 105, 0.36);
+  --chrono-current-shadow: rgba(5, 150, 105, 0.28);
 }
 
 * { box-sizing: border-box; }
@@ -1651,6 +1693,13 @@ div.pet-puppet-shell {
   gap: 4px;
   min-width: 0;
 }
+@supports (grid-template-rows: subgrid) {
+  .chrono-arena > .arena-tile {
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 4px;
+  }
+}
 .arena-tile-head { display: flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 9px; font-weight: 700; color: var(--muted); }
 .arena-tile-val { display: flex; align-items: baseline; gap: 4px; min-width: 0; overflow: hidden; }
 .arena-tile-val strong { font-family: var(--font-mono); font-size: 20px; font-weight: 720; white-space: nowrap; }
@@ -2545,3 +2594,43 @@ dialog.geek-hud-dialog::backdrop {
 .opl-cockpit-sep { font-size: 13px; color: var(--muted); opacity: 0.65; }
 .pairing-brand-row { display: inline-flex; align-items: baseline; gap: 6px; margin-bottom: 16px; font-size: 13px; }
 .pairing-brand-product { color: var(--muted); font-weight: 580; }
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--secondary);
+  outline-offset: 2px;
+}
+
+/* OPL Porcelain Daylight Glass Overrides */
+:root[data-surface="porcelain"] .vibe-ticker {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: var(--line);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+:root[data-surface="porcelain"] dialog.geek-hud-dialog {
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18);
+}
+:root[data-surface="porcelain"] dialog.geek-hud-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.28);
+}
+:root[data-surface="porcelain"] .app-shell::after {
+  opacity: 0.22;
+}
+
+/* Pure StandBy Desk Mode: distraction-free Chrono & Pet ambient display */
+.app-shell.is-standby-clean:not(.has-capsule-open) .top-header,
+.app-shell.is-standby-clean:not(.has-capsule-open) .bottom-nav,
+.app-shell.is-standby-clean:not(.has-capsule-open) .immersive-bar,
+.app-shell.is-standby-clean:not(.has-capsule-open) .vibe-ticker {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+.app-shell.is-standby-clean:hover .top-header,
+.app-shell.is-standby-clean:hover .immersive-bar,
+.app-shell.is-standby-clean:focus-within .top-header,
+.app-shell.is-standby-clean:focus-within .bottom-nav {
+  opacity: 1;
+  pointer-events: auto;
+}

@@ -594,6 +594,10 @@ function Dashboard({ statusState, displayConnection }) {
   });
 
   const [theme, setTheme] = useState(() => normalizeThemeId(safeLocalStorageGet(STORAGE_KEYS.THEME)));
+  const [surfaceMode, setSurfaceMode] = useState(() => (
+    safeLocalStorageGet(STORAGE_KEYS.SURFACE_MODE) === "porcelain" ? "porcelain" : "obsidian"
+  ));
+  const [standbyClean, setStandbyClean] = useState(() => safeLocalStorageGet(STORAGE_KEYS.STANDBY_CLEAN) === "1");
   const [vibeSkin, setVibeSkin] = useState(() => normalizeVibeSkin(
     safeLocalStorageGet(STORAGE_KEYS.VIBE_SKIN),
     normalizeThemeId(safeLocalStorageGet(STORAGE_KEYS.THEME)),
@@ -772,6 +776,31 @@ function Dashboard({ statusState, displayConnection }) {
     document.documentElement.dataset.theme = theme;
     safeLocalStorageSet(STORAGE_KEYS.THEME, theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.surface = surfaceMode;
+    safeLocalStorageSet(STORAGE_KEYS.SURFACE_MODE, surfaceMode);
+  }, [surfaceMode]);
+
+  useEffect(() => {
+    safeLocalStorageSet(STORAGE_KEYS.STANDBY_CLEAN, standbyClean ? "1" : "0");
+  }, [standbyClean]);
+
+  const toggleSurfaceMode = useCallback(() => {
+    setSurfaceMode((prev) => {
+      const next = prev === "porcelain" ? "obsidian" : "porcelain";
+      showToast(next === "porcelain" ? "SURFACE · PORCELAIN DAYLIGHT" : "SURFACE · OBSIDIAN DARK");
+      return next;
+    });
+  }, [showToast]);
+
+  const toggleStandbyClean = useCallback(() => {
+    setStandbyClean((prev) => {
+      const next = !prev;
+      showToast(next ? "PURE STANDBY · CLEAN DESK ON" : "PURE STANDBY · OFF");
+      return next;
+    });
+  }, [showToast]);
 
   useEffect(() => {
     safeLocalStorageSet(STORAGE_KEYS.VIBE_SKIN, vibeSkin);
@@ -966,6 +995,10 @@ function Dashboard({ statusState, displayConnection }) {
         cycleSkin(event.shiftKey ? -1 : 1);
       } else if (event.key.toLowerCase() === "t") {
         cycleTheme();
+      } else if (event.key.toLowerCase() === "l") {
+        toggleSurfaceMode();
+      } else if (event.key.toLowerCase() === "b") {
+        toggleStandbyClean();
       } else if (event.key.toLowerCase() === "i") {
         setImmersive((prev) => !prev);
       } else if (event.key.toLowerCase() === "h") {
@@ -977,7 +1010,7 @@ function Dashboard({ statusState, displayConnection }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cycleSkin, cycleTheme, navigateView, switchBy]);
+  }, [cycleSkin, cycleTheme, navigateView, switchBy, toggleStandbyClean, toggleSurfaceMode]);
 
   // Sync native <dialog> for Geek HUD
   useEffect(() => {
@@ -1135,9 +1168,12 @@ function Dashboard({ statusState, displayConnection }) {
 
   const isAlert = connection !== "live" || status.overallStatus === "error" || hasConstrained;
 
+  const isStandbyCleanActive = standbyClean && (view === "chrono" || view === "pet");
+
   return (
     <div
-      className={`app-shell ${immersive ? "is-immersive" : "is-framed"} ${capsuleOpen ? "has-capsule-open" : ""} ${isAlert ? "has-edge-alert" : ""} ${hasWaiting ? "has-waiting-alert" : ""} state-tone-${activeState.id}`}
+      data-standby-clean={isStandbyCleanActive ? "1" : "0"}
+      className={`app-shell ${immersive ? "is-immersive" : "is-framed"} ${isStandbyCleanActive ? "is-standby-clean" : ""} ${capsuleOpen ? "has-capsule-open" : ""} ${isAlert ? "has-edge-alert" : ""} ${hasWaiting ? "has-waiting-alert" : ""} state-tone-${activeState.id}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -1171,6 +1207,8 @@ function Dashboard({ statusState, displayConnection }) {
           onFocusMatrix={focusMatrixCli}
           theme={theme}
           onCycleTheme={cycleTheme}
+          surfaceMode={surfaceMode}
+          onToggleSurface={toggleSurfaceMode}
           immersive={immersive}
           onToggleImmersive={() => setImmersive((prev) => !prev)}
           onOpenHud={() => setHudOpen(true)}
@@ -1306,6 +1344,8 @@ function Dashboard({ statusState, displayConnection }) {
           onCycleSkin={() => { cycleSkin(1); revealCapsule(); }}
           theme={theme}
           onCycleTheme={() => { cycleTheme(); revealCapsule(); }}
+          surfaceMode={surfaceMode}
+          onToggleSurface={() => { toggleSurfaceMode(); revealCapsule(); }}
           autoDirector={autoDirector}
           onToggleAutoDirector={() => { toggleAutoDirector(); revealCapsule(); }}
           onOpenHud={() => { setHudOpen(true); setCapsuleOpen(false); }}
@@ -1346,6 +1386,10 @@ function Dashboard({ statusState, displayConnection }) {
         uiRevision={uiRevision}
         theme={theme}
         onTheme={selectThemeWithPairedSkin}
+        surfaceMode={surfaceMode}
+        onToggleSurface={toggleSurfaceMode}
+        standbyClean={standbyClean}
+        onToggleStandbyClean={toggleStandbyClean}
         vibeSkin={vibeSkin}
         onVibeSkin={setVibeSkin}
         immersive={immersive}
@@ -1373,6 +1417,8 @@ const STORAGE_KEYS = {
   MACHINE_NAME: "ambient-ops-machine-name",
   MACHINE_MODE: "ambient-ops-machine-mode",
   THEME: "cockpit-theme",
+  SURFACE_MODE: "cockpit-surface-mode",
+  STANDBY_CLEAN: "cockpit-standby-clean",
   VIBE_SKIN: "cockpit-vibe-skin",
   IMMERSIVE: "cockpit-immersive",
   PINNED_VIEW: "cockpit-pinned-view",
@@ -1491,6 +1537,8 @@ function Header({
   onFocusMatrix,
   theme,
   onCycleTheme,
+  surfaceMode,
+  onToggleSurface,
   immersive,
   onToggleImmersive,
   onOpenHud,
@@ -1548,6 +1596,15 @@ function Header({
         <span className="source-label">
           {status.provider?.productName || (direct ? FLEET_AGENT_NAME : FLEET_GATEWAY_NAME)}
         </span>
+        <button
+          type="button"
+          className="icon-button"
+          onClick={onToggleSurface}
+          title={surfaceMode === "porcelain" ? "Switch to Obsidian Dark (L)" : "Switch to Porcelain Daylight (L)"}
+          aria-label={surfaceMode === "porcelain" ? "Switch to Obsidian Dark" : "Switch to Porcelain Daylight"}
+        >
+          {surfaceMode === "porcelain" ? <Moon size={17} /> : <Sun size={17} />}
+        </button>
         <button type="button" className="icon-button" onClick={onCycleTheme} title={`Theme: ${THEMES[theme].label}`}>
           <Palette size={17} />
         </button>
@@ -3170,6 +3227,8 @@ function FloatingCapsule({
   onCycleSkin,
   theme,
   onCycleTheme,
+  surfaceMode,
+  onToggleSurface,
   autoDirector,
   onToggleAutoDirector,
   onOpenHud,
@@ -3213,6 +3272,14 @@ function FloatingCapsule({
             {VIBE_SKIN_LABELS[vibeSkin]}
           </button>
         ) : null}
+        <button
+          type="button"
+          className="capsule-icon-btn"
+          onClick={onToggleSurface}
+          title={surfaceMode === "porcelain" ? "Obsidian Dark (L)" : "Porcelain Daylight (L)"}
+        >
+          {surfaceMode === "porcelain" ? <Moon size={15} /> : <Sun size={15} />}
+        </button>
         <button type="button" className="capsule-icon-btn" onClick={onCycleTheme} title={`Theme: ${THEMES[theme].label}`}>
           <Palette size={15} />
         </button>
@@ -3329,6 +3396,10 @@ function GeekHudDialog({
   uiRevision,
   theme,
   onTheme,
+  surfaceMode,
+  onToggleSurface,
+  standbyClean,
+  onToggleStandbyClean,
   vibeSkin,
   onVibeSkin,
   immersive,
@@ -3417,6 +3488,12 @@ function GeekHudDialog({
             <div className="hud-section">
               <h3>DESK CONTROLS</h3>
               <div className="hud-toggles">
+                <button type="button" className={surfaceMode === "porcelain" ? "active" : ""} onClick={onToggleSurface}>
+                  SURFACE: {surfaceMode === "porcelain" ? "PORCELAIN" : "OBSIDIAN"}
+                </button>
+                <button type="button" className={standbyClean ? "active" : ""} onClick={onToggleStandbyClean}>
+                  PURE STANDBY: {standbyClean ? "ON" : "OFF"}
+                </button>
                 <button type="button" className={displayScope === "fleet" ? "active" : ""} onClick={() => onDisplayScope(displayScope === "fleet" ? "host" : "fleet")}>
                   SCOPE: {displayScope.toUpperCase()}
                 </button>
