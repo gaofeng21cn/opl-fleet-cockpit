@@ -133,6 +133,69 @@ test("accepts a signed snapshot once and rejects replay or tampering", async () 
   }
 });
 
+test("rejects replay across full closed skew window including future timestamps and caps nonce cache", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ambient-ops-replay-window-"));
+  try {
+    let nowMs = 1_700_000_000_000;
+    const keys = keyPair();
+    const store = new DevicePairingStore(dataDir, {
+      now: () => new Date(nowMs),
+      signatureSkewMs: 300_000,
+    });
+    await store.load();
+    await store.request(pairingPayload(keys.publicKey), { preauthorized: true });
+
+    const signReq = (tsSec, nonce) => {
+      const body = Buffer.from('{"ok":true}');
+      const pathname = "/api/v1/agents/windows-pc/snapshot";
+      const timestamp = String(tsSec);
+      return {
+        machineId: "windows-pc",
+        method: "POST",
+        pathname,
+        body,
+        authorization: "AmbientKey windows-pc",
+        timestamp,
+        nonce,
+        signature: sign(
+          "sha256",
+          signingInput({ method: "POST", pathname, timestamp, nonce, body }),
+          keys.privateKeyObject,
+        ).toString("base64"),
+      };
+    };
+
+    const baseSec = Math.floor(nowMs / 1000);
+    // Exact boundary replay: ts == t1, t2 == t1 + skew
+    const exactReq = signReq(baseSec, randomBytes(18).toString("base64url"));
+    assert.equal(store.authorizeRequest(exactReq), true);
+    nowMs = (baseSec + 300) * 1000;
+    assert.equal(store.authorizeRequest(exactReq), false);
+
+    // Future-dated timestamp replay: t1 = 0, ts = +299s, replay at +300s and +599s
+    nowMs = baseSec * 1000;
+    const futureReq = signReq(baseSec + 299, randomBytes(18).toString("base64url"));
+    assert.equal(store.authorizeRequest(futureReq), true);
+    nowMs = (baseSec + 300) * 1000;
+    assert.equal(store.authorizeRequest(futureReq), false);
+    nowMs = (baseSec + 599) * 1000;
+    assert.equal(store.authorizeRequest(futureReq), false);
+    nowMs = (baseSec + 600) * 1000;
+    assert.equal(store.authorizeRequest(futureReq), false);
+
+    // Nonce map stays bounded under burst traffic
+    const tsNow = Math.floor(nowMs / 1000);
+    for (let i = 0; i < 10_050; i += 1) {
+      store.nonces.set(`windows-pc:seed-${i}`, nowMs + 60_000);
+    }
+    const burstReq = signReq(tsNow, randomBytes(18).toString("base64url"));
+    assert.equal(store.authorizeRequest(burstReq), true);
+    assert.ok(store.nonces.size <= 10_000);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 test("rejects expired pairing requests and wrong verification codes", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "ambient-ops-expired-pairing-"));
   try {

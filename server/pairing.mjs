@@ -11,6 +11,9 @@ const MACHINE_ID = /^[a-zA-Z0-9._-]{1,80}$/;
 const REQUEST_ID = /^[a-zA-Z0-9_-]{32,80}$/;
 const NONCE = /^[a-zA-Z0-9_-]{16,128}$/;
 const MAX_SIGNED_BODY_BYTES = 8 * 1024 * 1024;
+const MAX_NONCES = 10_000;
+const MAX_PENDING_REQUESTS = 1_000;
+const REPLAY_GUARD_MARGIN_MS = 1000;
 
 export class DevicePairingStore {
   constructor(dataDir, {
@@ -85,6 +88,11 @@ export class DevicePairingStore {
       approvedAt: preauthorized ? now.toISOString() : null,
     };
     this.requests.set(request.requestId, request);
+    while (this.requests.size > MAX_PENDING_REQUESTS) {
+      const oldestId = this.requests.keys().next().value;
+      if (!oldestId) break;
+      this.requests.delete(oldestId);
+    }
     if (preauthorized) {
       await this.saveApprovedDevice(request);
     }
@@ -171,7 +179,14 @@ export class DevicePairingStore {
       return false;
     }
     if (accepted) {
-      this.nonces.set(replayKey, now + this.signatureSkewMs);
+      // Keep the replay marker alive past the full closed skew window even for future-dated timestamps.
+      const replayExpiresAt = Math.max(now, timestampNumber * 1000) + this.signatureSkewMs + REPLAY_GUARD_MARGIN_MS;
+      this.nonces.set(replayKey, replayExpiresAt);
+      while (this.nonces.size > MAX_NONCES) {
+        const oldestKey = this.nonces.keys().next().value;
+        if (!oldestKey) break;
+        this.nonces.delete(oldestKey);
+      }
     }
     return accepted;
   }

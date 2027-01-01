@@ -259,6 +259,79 @@ test("MatrixLiveStore enforces terminal monotonicity, blocks late zombie chunks 
   assert.equal(snap.panes[0].commandSummary, "pytest -q (rerun)");
 });
 
+test("MatrixLiveStore tombstones overflow-evicted terminal panes so late chunks cannot resurrect them", () => {
+  const store = new MatrixLiveStore();
+  const t0 = 3_000_000;
+  const events = [
+    {
+      type: "pane_upsert",
+      pane: {
+        paneId: "done-victim",
+        commandSummary: "finished job",
+        status: "completed",
+        lifecycle: "lingering",
+        startedAt: "2026-12-12T00:00:00.000Z",
+        lingerRemainingMs: 12_000,
+      },
+    },
+    ...Array.from({ length: 63 }, (_, i) => ({
+      type: "pane_upsert",
+      pane: {
+        paneId: `run-${i}`,
+        commandSummary: `active ${i}`,
+        status: "running",
+        lifecycle: "running",
+        startedAt: `2026-12-12T00:01:${String(i).padStart(2, "0")}.000Z`,
+      },
+    })),
+  ];
+  store.ingestPayload("node-1", "Node 1", { events }, t0);
+  assert.equal(store.size, 64);
+
+  // 65th pane triggers evictOverflowIfNeeded -> picks completed done-victim
+  store.ingestPayload("node-1", "Node 1", {
+    events: [{
+      type: "pane_upsert",
+      pane: {
+        paneId: "run-64",
+        commandSummary: "active 64",
+        status: "running",
+        lifecycle: "running",
+        startedAt: "2026-12-12T00:02:00.000Z",
+      },
+    }],
+  }, t0 + 100);
+  assert.equal(store.size, 64);
+  assert.equal(store.panes.has("node-1::done-victim"), false);
+  assert.ok(store.getActiveTombstone("node-1::done-victim", t0 + 200));
+
+  // Late chunk and stale upsert cannot resurrect the evicted terminal pane
+  const lateChunk = store.ingestPayload("node-1", "Node 1", {
+    events: [{ type: "pane_chunk", paneId: "done-victim", stream: "stdout", chunk: "trailing\n" }],
+  }, t0 + 200);
+  assert.equal(lateChunk.changed, false);
+  assert.equal(store.panes.has("node-1::done-victim"), false);
+
+  const staleUpsert = store.ingestPayload("node-1", "Node 1", {
+    events: [{
+      type: "pane_upsert",
+      pane: { paneId: "done-victim", status: "running", lifecycle: "running", startedAt: "2026-12-12T00:00:00.000Z" },
+    }],
+  }, t0 + 250);
+  assert.equal(staleUpsert.changed, false);
+  assert.equal(store.panes.has("node-1::done-victim"), false);
+
+  // Strictly newer run for same paneId is still admitted
+  const freshRun = store.ingestPayload("node-1", "Node 1", {
+    events: [{
+      type: "pane_upsert",
+      pane: { paneId: "done-victim", status: "running", lifecycle: "running", startedAt: "2026-12-12T00:05:00.000Z" },
+    }],
+  }, t0 + 300);
+  assert.equal(freshRun.changed, true);
+  assert.equal(store.panes.get("node-1::done-victim")?.status, "running");
+});
+
 async function startTestServer(extraEnv = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), "cockpit-matrix-srv-"));
   const distDir = join(dataDir, "dist");
