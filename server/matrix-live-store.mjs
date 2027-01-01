@@ -303,7 +303,7 @@ export class MatrixLiveStore {
     }
 
     this.panes.set(key, entry);
-    this.evictOverflowIfNeeded();
+    this.evictOverflowIfNeeded(nowMs);
     return true;
   }
 
@@ -346,7 +346,7 @@ export class MatrixLiveStore {
         expiresAtMs: null,
       };
       this.panes.set(key, pane);
-      this.evictOverflowIfNeeded();
+      this.evictOverflowIfNeeded(nowMs);
     } else if (isTerminalPaneState(pane.status, pane.lifecycle)) {
       // Terminal panes are sealed against late out-of-order stream chunks.
       return false;
@@ -396,7 +396,7 @@ export class MatrixLiveStore {
     return this.panes.delete(key);
   }
 
-  evictOverflowIfNeeded() {
+  evictOverflowIfNeeded(nowMs = Date.now()) {
     while (this.panes.size > MAX_PANES) {
       let victimKey = null;
       for (const [k, pane] of this.panes.entries()) {
@@ -407,7 +407,9 @@ export class MatrixLiveStore {
         if (!victimKey) victimKey = k;
       }
       if (!victimKey) break;
+      const victim = this.panes.get(victimKey);
       this.panes.delete(victimKey);
+      this.recordTombstone(victimKey, victim?.startedAt ?? null, nowMs);
     }
   }
 
