@@ -1,6 +1,8 @@
 import http from "node:http";
 import https from "node:https";
 
+const MAX_UNIFI_RESPONSE_BYTES = 1024 * 1024;
+const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 2 });
 const httpsAgents = new Map();
 const caAgentIds = new WeakMap();
 let nextCaId = 1;
@@ -36,18 +38,39 @@ function getJson(url, apiKey, allowSelfSigned, ca) {
     const client = target.protocol === "http:" ? http : https;
     const request = client.get(target, {
       headers: { "X-API-KEY": apiKey, Accept: "application/json" },
-      agent: target.protocol === "https:" ? getHttpsAgent({ allowSelfSigned, ca }) : undefined,
+      agent: target.protocol === "https:" ? getHttpsAgent({ allowSelfSigned, ca }) : httpAgent,
       timeout: 5000,
     }, (response) => {
-      let body = "";
-      response.setEncoding("utf8");
-      response.on("data", (chunk) => { body += chunk; });
-      response.on("end", () => {
-        if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
-          reject(new Error(`UniFi returned HTTP ${response.statusCode || "unknown"}`));
+      if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
+        response.resume();
+        reject(new Error(`UniFi returned HTTP ${response.statusCode || "unknown"}`));
+        return;
+      }
+      const chunks = [];
+      let totalBytes = 0;
+      let aborted = false;
+      response.on("data", (chunk) => {
+        if (aborted) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.length;
+        if (totalBytes > MAX_UNIFI_RESPONSE_BYTES) {
+          aborted = true;
+          response.destroy();
+          reject(new Error("UniFi response exceeded size limit"));
           return;
         }
-        try { resolve(JSON.parse(body)); } catch { reject(new Error("UniFi returned invalid JSON")); }
+        chunks.push(buf);
+      });
+      response.on("end", () => {
+        if (aborted) return;
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks, totalBytes).toString("utf8")));
+        } catch {
+          reject(new Error("UniFi returned invalid JSON"));
+        }
+      });
+      response.on("error", (error) => {
+        if (!aborted) reject(error);
       });
     });
     request.on("timeout", () => request.destroy(new Error("UniFi request timed out")));
