@@ -236,12 +236,23 @@ function publicStatusJson() {
   return cachedPublicJson;
 }
 
+const MAX_STATIC_CACHE_BYTES = 4 * 1024 * 1024;
+const MATRIX_MEMO_WINDOW_MS = 100;
 const sseClients = new Set();
 let sseBroadcastTimer = null;
 let lastSseBroadcastAt = 0;
 let sseMatrixTimer = null;
 let lastMatrixSseAt = 0;
 let lastSseActivityAt = 0;
+let matrixMemoBucket = -1;
+let cachedMatrixJson = "";
+const staticAssetCache = new Map();
+let staticAssetCachedBytes = 0;
+
+function invalidateMatrixMemo() {
+  matrixMemoBucket = -1;
+  cachedMatrixJson = "";
+}
 
 function matrixLiveSnapshot() {
   return matrixLiveStore.snapshot(Date.now(), {
@@ -250,7 +261,12 @@ function matrixLiveSnapshot() {
 }
 
 function matrixLiveJson() {
-  return JSON.stringify(matrixLiveSnapshot());
+  const bucket = Math.floor(Date.now() / MATRIX_MEMO_WINDOW_MS);
+  if (bucket !== matrixMemoBucket || !cachedMatrixJson) {
+    matrixMemoBucket = bucket;
+    cachedMatrixJson = JSON.stringify(matrixLiveSnapshot());
+  }
+  return cachedMatrixJson;
 }
 
 function flushMatrixSseBroadcast() {
@@ -385,7 +401,10 @@ const machinePruneTimer = setInterval(schedulePruneStaleMachines, Math.min(30_00
 machinePruneTimer.unref();
 
 const matrixPruneTimer = setInterval(() => {
-  if (matrixLiveStore.size > 0 && matrixLiveStore.prune()) scheduleMatrixSseBroadcast();
+  if (matrixLiveStore.size > 0 && matrixLiveStore.prune()) {
+    invalidateMatrixMemo();
+    scheduleMatrixSseBroadcast();
+  }
 }, 3000);
 matrixPruneTimer.unref();
 
@@ -460,13 +479,9 @@ const server = createServer(async (request, response) => {
       request.setTimeout?.(0);
       response.setTimeout?.(0);
       response.writeHead(200, {
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-store",
+        ...securityHeaders("text/event-stream; charset=utf-8", "no-store"),
         connection: "keep-alive",
         "x-accel-buffering": "no",
-        "referrer-policy": "no-referrer",
-        "x-content-type-options": "nosniff",
-        "x-frame-options": "SAMEORIGIN",
       });
       sseClients.add(response);
       const cleanup = () => {
@@ -512,12 +527,8 @@ const server = createServer(async (request, response) => {
       const body = await kioskReleases.readArtifact();
       return await sendBody(response, 200, body, {
         headers: {
-          "content-type": "application/vnd.android.package-archive",
-          "cache-control": "public, max-age=31536000, immutable",
+          ...securityHeaders("application/vnd.android.package-archive", "public, max-age=31536000, immutable"),
           etag: `"${kioskReleases.manifest.sha256}"`,
-          "referrer-policy": "no-referrer",
-          "x-content-type-options": "nosniff",
-          "x-frame-options": "SAMEORIGIN",
         },
         headOnly: request.method === "HEAD",
       });
@@ -558,12 +569,8 @@ const server = createServer(async (request, response) => {
       const hash = petReadMatch[1];
       const etag = `"${hash}"`;
       const baseHeaders = {
-        "content-type": "image/webp",
-        "cache-control": "public, max-age=31536000, immutable",
+        ...securityHeaders("image/webp", "public, max-age=31536000, immutable"),
         etag,
-        "referrer-policy": "no-referrer",
-        "x-content-type-options": "nosniff",
-        "x-frame-options": "SAMEORIGIN",
       };
       if (petAssets.has(hash) && request.headers["if-none-match"] === etag) {
         response.writeHead(304, baseHeaders);
@@ -602,7 +609,10 @@ const server = createServer(async (request, response) => {
         || pairingStore.pairedIdentity(machineId)?.machineName
         || machineId;
       const ingested = matrixLiveStore.ingestPayload(machineId, machineName, body.value);
-      if (ingested.changed) scheduleMatrixSseBroadcast();
+      if (ingested.changed) {
+        invalidateMatrixMemo();
+        scheduleMatrixSseBroadcast();
+      }
       return await json(response, 202, {
         accepted: true,
         machineId,
@@ -800,19 +810,63 @@ async function readJson(request, limit) {
 }
 
 async function readJsonBody(request, limit) {
+  const declaredLength = request.headers["content-length"];
+  if (declaredLength != null) {
+    const expected = Number(declaredLength);
+    if (!Number.isInteger(expected) || expected < 0) throw httpError(400, "Invalid Content-Length");
+    if (expected > limit) throw httpError(413, "Payload too large");
+  }
   const chunks = [];
   let length = 0;
   for await (const chunk of request) {
-    const bytes = Buffer.from(chunk);
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     length += bytes.length;
     if (length > limit) throw httpError(413, "Payload too large");
     chunks.push(bytes);
   }
-  const raw = Buffer.concat(chunks);
+  const raw = Buffer.concat(chunks, length);
   let parsed;
   try { parsed = JSON.parse(raw.toString("utf8")); } catch { throw httpError(400, "Invalid JSON"); }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw httpError(400, "JSON body must be an object");
   return { raw, value: parsed };
+}
+
+function readCachedStaticAsset(path, fileStat) {
+  const cached = staticAssetCache.get(path);
+  if (
+    cached
+    && cached.size === fileStat.size
+    && cached.mtimeMs === fileStat.mtimeMs
+    && cached.ino === fileStat.ino
+  ) {
+    staticAssetCache.delete(path);
+    staticAssetCache.set(path, cached);
+    return cached.body;
+  }
+  return null;
+}
+
+function writeCachedStaticAsset(path, fileStat, body) {
+  if (body.length > MAX_STATIC_CACHE_BYTES) return;
+  const existing = staticAssetCache.get(path);
+  if (existing) {
+    staticAssetCachedBytes = Math.max(0, staticAssetCachedBytes - existing.body.length);
+    staticAssetCache.delete(path);
+  }
+  while (staticAssetCache.size > 0 && staticAssetCachedBytes + body.length > MAX_STATIC_CACHE_BYTES) {
+    const oldestKey = staticAssetCache.keys().next().value;
+    if (!oldestKey) break;
+    const evicted = staticAssetCache.get(oldestKey);
+    staticAssetCachedBytes = Math.max(0, staticAssetCachedBytes - (evicted?.body.length || 0));
+    staticAssetCache.delete(oldestKey);
+  }
+  staticAssetCache.set(path, {
+    body,
+    size: fileStat.size,
+    mtimeMs: fileStat.mtimeMs,
+    ino: fileStat.ino,
+  });
+  staticAssetCachedBytes += body.length;
 }
 
 async function serveApp(pathname, request, response, headOnly) {
@@ -830,18 +884,21 @@ async function serveApp(pathname, request, response, headOnly) {
   const ext = extname(path);
   const etag = `W/"${fileStat.size.toString(16)}-${Math.trunc(fileStat.mtimeMs).toString(16)}"`;
   const headers = {
-    "content-type": contentTypes.get(ext) || "application/octet-stream",
-    "cache-control": staticAssetCacheControl(path === join(dist, "index.html") ? "index.html" : relative),
+    ...securityHeaders(
+      contentTypes.get(ext) || "application/octet-stream",
+      staticAssetCacheControl(path === join(dist, "index.html") ? "index.html" : relative),
+    ),
     etag,
-    "referrer-policy": "no-referrer",
-    "x-content-type-options": "nosniff",
-    "x-frame-options": "SAMEORIGIN",
   };
   if (request.headers["if-none-match"] === etag) {
     response.writeHead(304, headers);
     return response.end();
   }
-  const body = await readFile(path);
+  let body = readCachedStaticAsset(path, fileStat);
+  if (!body) {
+    body = await readFile(path);
+    writeCachedStaticAsset(path, fileStat, body);
+  }
   return sendBody(response, 200, body, {
     headers,
     headOnly,
@@ -860,14 +917,18 @@ function text(response, statusCode, body, contentType) {
   });
 }
 
-function responseHeaders(contentType) {
+function securityHeaders(contentType, cacheControl) {
   return {
     "content-type": contentType,
-    "cache-control": "no-store",
+    "cache-control": cacheControl,
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
     "x-frame-options": "SAMEORIGIN",
   };
+}
+
+function responseHeaders(contentType) {
+  return securityHeaders(contentType, "no-store");
 }
 
 function sameOriginApproval(request) {
